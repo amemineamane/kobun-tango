@@ -1165,6 +1165,10 @@ p { margin: 0 0 .8em; }
 }
 .passage-rows .passage-row + .passage-row { border-top: 1px solid var(--line); }
 .passage-rows .passage-row:last-child { border-radius: 0 0 var(--r-lg) var(--r-lg); }
+/* 作品ページでは余白のあるカードの中に置くので、行を左右と下の端まで広げて
+   教科書タブと同じ見え方にする（文字の左端はカードの見出しとそろえる） */
+.view-work .passage-rows { margin: 0 calc(-1 * var(--sp-4)) calc(-1 * var(--sp-4)); }
+.view-work .passage-row { padding-left: var(--sp-4); padding-right: var(--sp-4); }
 .passage-row:hover { text-decoration: none; background: var(--accent-bg); }
 .passage-row-main {
   flex: 1 1 auto; min-width: 0;
@@ -1232,6 +1236,8 @@ p { margin: 0 0 .8em; }
 }
 
 /* ============================================================ 14. 文章 */
+/* 文章カードは検索エンジン向けの静的ページ（tools/build-seo.mjs）だけが使う。
+   アプリの画面は 1 編 1 行の .passage-row（13-b）にそろえてある。 */
 .passage-grid { display: grid; grid-template-columns: 1fr; gap: var(--sp-3); }
 @media (min-width: 700px) { .passage-grid { grid-template-columns: 1fr 1fr; } }
 

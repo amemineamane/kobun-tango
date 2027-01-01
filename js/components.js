@@ -8,6 +8,8 @@
  *   C.foldOnce(key, label, node)  一度閉じたら次からは畳んで出す説明（凡例用）
  *   C.deckLabel(query)     クエリを 1 行の日本語にする
  *   C.examBadge(exam)      出題バッジ（2025 共通テスト）／C.examBadges(list)
+ *   C.gradeBadges(passage) 文章の学年バッジの配列
+ *   C.passageRows(list)    文章の目次（1 編 1 行。教科書タブと作品ページで共通）
  *   C.statusBadge(id)      学習状態のバッジ
  *   C.statusButtons(id)    「未学習／苦手／覚えた」の切り替えボタン
  *   C.tokenPopup(token)    品詞分解のポップアップを出す
@@ -188,6 +190,53 @@
         ? el('div', { class: 'word-row-note muted', text: '「' + word.passageTitle + '」の脚注語（330 語には無い語）' })
         : null
     ]);
+  };
+
+  /* ---------------------------------------------------------------
+   * 文章の目次（1 編 1 行）
+   * ------------------------------------------------------------- */
+
+  /** 文章の学年バッジの配列 */
+  C.gradeBadges = function (passage) {
+    return (passage.grade || []).map(function (g) {
+      return el('span', { class: 'badge grade', text: g });
+    });
+  };
+
+  /** 文章 1 編の行。行全体が本文ページへのリンク
+   *  @param recentId 最後に読んだ文章の id（その行に「続きから」の印を付ける） */
+  function passageRow(p, recentId) {
+    var sum = K.store.summaryOf(K.index.deckOfPassage(p.id).map(function (w) { return w.id; }));
+    var done = sum.total > 0 && sum.known === sum.total;
+    var badges = p.exam ? [C.examBadge(p.exam)] : C.gradeBadges(p);
+    return el('a', { class: 'passage-row', href: '#/passage/' + p.id }, [
+      el('span', { class: 'passage-row-main' }, [
+        el('span', { class: 'passage-row-title', text: p.title }),
+        p.section && p.section !== p.title
+          ? el('span', { class: 'passage-row-section muted', text: p.section }) : null
+      ].concat(badges).concat([
+        p.id === recentId ? el('span', { class: 'badge passage-row-recent', text: '続きから' }) : null
+      ])),
+      done
+        ? el('span', { class: 'badge count count-done', title: 'この文章の単語 ' + sum.total + ' 語をすべて覚えました', text: '単語ずみ' })
+        : el('span', { class: 'passage-row-progress', title: 'この文章の単語 ' + sum.total + ' 語のうち、覚えた語 ' + sum.known }, [
+          el('span', { class: 'passage-row-num' }, [
+            el('span', { class: 'sr-only', text: '覚えた語 ' }),
+            sum.known + '/' + sum.total
+          ]),
+          el('span', { class: 'progress', 'aria-hidden': 'true' }, [
+            el('span', { class: 'progress-fill', style: { width: (sum.total ? sum.known / sum.total * 100 : 0) + '%' } })
+          ])
+        ])
+    ]);
+  }
+
+  /** 文章の行を並べた目次。教科書タブと作品ページが同じものを使う */
+  C.passageRows = function (list) {
+    var recent = K.store.getRecent('passage');
+    return el('div', { class: 'passage-rows' }, list.map(function (p) {
+      return passageRow(p, recent ? recent.id : '');
+    }));
   };
 
   /* ---------------------------------------------------------------

@@ -37,49 +37,9 @@
   var C = K.components;
   var el = U.el;
 
-  /** その文章のデッキの進捗 { total, known, weak, newCount } */
-  function progressOf(passage) {
-    var deck = K.index.deckOfPassage(passage.id);
-    return K.store.summaryOf(deck.map(function (w) { return w.id; }));
-  }
-
-  function gradeBadges(passage) {
-    return (passage.grade || []).map(function (g) {
-      return el('span', { class: 'badge grade', text: g });
-    });
-  }
-
   /** 作者名は目次では短く。「未詳（〜とする説がある）」の括弧は作品ページで読める */
   function shortAuthor(work) {
     return String(work.author || '').replace(/（.*$/, '');
-  }
-
-  /** 目次の 1 行。行全体が本文ページへのリンク
-   *  @param recentId 最後に読んだ文章の id（その行に「続きから」の印を付ける） */
-  function passageRow(p, recentId) {
-    var sum = progressOf(p);
-    var done = sum.total > 0 && sum.known === sum.total;
-    var badges = p.exam ? [C.examBadge(p.exam)] : gradeBadges(p);
-    return el('a', { class: 'passage-row', href: '#/passage/' + p.id }, [
-      el('span', { class: 'passage-row-main' }, [
-        el('span', { class: 'passage-row-title', text: p.title }),
-        p.section && p.section !== p.title
-          ? el('span', { class: 'passage-row-section muted', text: p.section }) : null
-      ].concat(badges).concat([
-        p.id === recentId ? el('span', { class: 'badge passage-row-recent', text: '続きから' }) : null
-      ])),
-      done
-        ? el('span', { class: 'badge count count-done', title: 'この文章の単語 ' + sum.total + ' 語をすべて覚えました', text: '単語ずみ' })
-        : el('span', { class: 'passage-row-progress', title: 'この文章の単語 ' + sum.total + ' 語のうち、覚えた語 ' + sum.known }, [
-          el('span', { class: 'passage-row-num' }, [
-            el('span', { class: 'sr-only', text: '覚えた語 ' }),
-            sum.known + '/' + sum.total
-          ]),
-          el('span', { class: 'progress', 'aria-hidden': 'true' }, [
-            el('span', { class: 'progress-fill', style: { width: (sum.total ? sum.known / sum.total * 100 : 0) + '%' } })
-          ])
-        ])
-    ]);
   }
 
   /* --- 教科書の検索 ------------------------------------------------- *
@@ -123,7 +83,6 @@
     var recent = K.store.getRecent('passage');
     var recentPassage = recent ? K.index.getPassage(recent.id) : null;
     var recentWork = recentPassage ? K.index.getWork(recentPassage.workId) : null;
-    var recentId = recentPassage ? recentPassage.id : '';
 
     var listWrap = el('div');
     var toolWrap = el('div', { class: 'textbook-tools' });
@@ -208,7 +167,7 @@
     function workCard(work, list, opts) {
       var words = K.index.wordsByWork.get(work.id) || [];
       var body = list.length
-        ? el('div', { class: 'passage-rows' }, list.map(function (p) { return passageRow(p, recentId); }))
+        ? C.passageRows(list)
         : el('p', { class: 'textbook-empty muted', text: '文章はまだありません／収録語 ' + words.length + ' 語' });
       return el('details', { class: 'card textbook-work', id: opts.id, open: true }, [
         el('summary', { class: 'textbook-work-head' }, [
@@ -404,7 +363,7 @@
     section.appendChild(el('header', { class: 'passage-head' }, [
       el('div', { class: 'word-head-badges' },
         (work ? [el('span', { class: 'badge pos', text: work.genre })] : [])
-          .concat(gradeBadges(passage))
+          .concat(C.gradeBadges(passage))
           .concat(examInfo ? [C.examBadge(examInfo)] : [])),
       el('h1', { class: 'view-title passage-title', text: passage.title }),
       el('p', { class: 'muted', text: (work ? work.title + '　/　' + work.author : '') + (passage.section ? '　/　' + passage.section : '') }),

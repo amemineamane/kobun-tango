@@ -83,30 +83,12 @@
     /* --- 文章（教材） --- */
     var passages = K.index.passagesOfWork(work.id);
     if (passages.length) {
-      var pgrid = el('div', { class: 'passage-grid' });
-      passages.forEach(function (p) {
-        var deck = K.index.deckOfPassage(p.id);
-        var psum = K.store.summaryOf(deck.map(function (x) { return x.id; }));
-        pgrid.appendChild(el('a', { class: 'passage-card', href: '#/passage/' + p.id }, [
-          el('div', { class: 'passage-card-head' },
-            [el('span', { class: 'passage-card-title', text: p.title })].concat(
-              (p.grade || []).map(function (g) { return el('span', { class: 'badge grade', text: g }); })
-            )),
-          p.section ? el('p', { class: 'passage-card-section muted', text: p.section }) : null,
-          el('p', { class: 'passage-card-lead', text: p.paragraphs[0].text.slice(0, 40) + (p.paragraphs[0].text.length > 40 ? '…' : '') }),
-          el('p', { class: 'passage-card-stats' }, [
-            el('span', { class: 'badge count', text: '段落 ' + p.paragraphs.length }),
-            el('span', { class: 'badge count', text: '語 ' + psum.total }),
-            el('span', { class: 'badge count', text: '覚えた ' + psum.known + ' / ' + psum.total })
-          ])
-        ]));
-      });
       section.appendChild(el('div', { class: 'card' }, [
         el('h2', { class: 'card-title' }, [
           '文章（教材）', el('span', { class: 'muted small', text: '（' + passages.length + '）' })
         ]),
         el('p', { class: 'muted small', text: '原文と現代語訳、その文章に出てくる語をまとめて読めます。' }),
-        pgrid
+        C.passageRows(passages)
       ]));
     } else {
       /* 本文が未収録の作品（入試の出典として作品情報だけ登録したものが中心）。
@@ -145,7 +127,7 @@
     var qs = U.buildQuery({ work: work.id });
     section.appendChild(el('div', { class: 'card' }, [
       el('h2', { class: 'card-title' }, ['収録語', el('span', { class: 'muted small', text: '（' + words.length + '）' })]),
-      el('p', { class: 'muted small', text: '「data/passages.js の文章の語」「品詞分解（data/tokens）の重要語」「data/workWords.js の手動タグ」の和集合です。' }),
+      el('p', { class: 'muted small', text: 'この作品の文章に出てくる重要語と、この作品でよく問われる語をまとめています。' }),
       // 収録語が 1 語も無い作品（本文未収録の出典作品）では、
       // 空のデッキに送っても仕方がないのでボタンを出さない
       words.length ? el('div', { class: 'deck-links' }, [

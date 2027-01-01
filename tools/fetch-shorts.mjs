@@ -53,7 +53,7 @@ function defaultPlaylistId() {
   return m ? m[1] : '';
 }
 
-const playlistId = process.argv[2] || defaultPlaylistId();
+const playlistId = process.argv.slice(2).find((a) => !a.startsWith('--')) || defaultPlaylistId();
 if (!playlistId) {
   console.error('再生リスト ID が分かりません（引数か data/site.js の youtubeShortsPlaylist で指定してください）。');
   process.exit(1);
@@ -184,9 +184,9 @@ async function fetchContinuationPage(ctx, token) {
 }
 
 /** 全ページぶん集める。続きが取れなくなったら（0 件 or token 切れ）そこで打ち切る */
-async function collectAllShorts() {
-  console.log(`再生リスト ${playlistId} を取得中…`);
-  const html = await fetchText(`https://www.youtube.com/playlist?list=${encodeURIComponent(playlistId)}`, {
+async function collectAllShorts(listId = playlistId) {
+  console.log(`再生リスト ${listId} を取得中…`);
+  const html = await fetchText(`https://www.youtube.com/playlist?list=${encodeURIComponent(listId)}`, {
     headers: { 'User-Agent': UA, 'Accept-Language': 'ja-JP,ja;q=0.9' }
   });
   const init = parseInitialHtml(html);
@@ -288,11 +288,61 @@ async function runPool(items, limit, worker) {
   return results;
 }
 
+/** data/site.js の youtubeChannelId（UC…）を読む。無ければ空文字 */
+function channelId() {
+  const m = fs.readFileSync(sitePath, 'utf8').match(/youtubeChannelId:\s*'(UC[^']+)'/);
+  return m ? m[1] : '';
+}
+
+/**
+ * チャンネルの新しいショートを先頭に足す。
+ * 「古典ショートまとめ」は手で足していく再生リストで、並びは公開日の順ではない。
+ * しかもログインなしでは先頭 100 本しか取れない（続きのページが空で返る）ので、
+ * 再生リストだけを見ていると、新しい動画がいつまでもサイトに出てこない
+ * （サイトは先頭 6 本を「最新」として出す）。
+ * チャンネルのショート全件の再生リスト（UUSH + チャンネル ID）は YouTube が
+ * 公開の新しい順に並べているので、その先頭（最大 100 本）を前に置き、
+ * 「古典ショートまとめ」のうち重ならないものを後ろに続ける。
+ * 取得に失敗したら「古典ショートまとめ」だけを元の並びで返す。
+ */
+async function sortNewestFirst(shorts) {
+  const ch = channelId();
+  if (!ch) {
+    console.warn('  ! youtubeChannelId が無いため、再生リストの並びのままにします。');
+    return shorts;
+  }
+  let uploads = [];
+  try {
+    uploads = await collectAllShorts('UUSH' + ch.slice(2));
+  } catch (err) {
+    console.warn(`  ! 新しい順の取得に失敗したため、再生リストの並びのままにします（${err.message || err}）。`);
+    return shorts;
+  }
+  if (!uploads.length) {
+    console.warn('  ! 新しい順の一覧が空だったため、再生リストの並びのままにします。');
+    return shorts;
+  }
+  const seen = new Set(uploads.map((s) => s.id));
+  const rest = shorts.filter((s) => !seen.has(s.id));
+  console.log(`新しい順の ${uploads.length} 本を先頭に置き、再生リストの残り ${rest.length} 本を後ろに続けました。`);
+  return uploads.concat(rest);
+}
+
+/** --no-thumbs：サムネイルを取り直さず、並びと題名だけ更新する（手元で並びを直すとき用） */
+const NO_THUMBS = process.argv.includes('--no-thumbs');
+
 async function main() {
-  const shorts = await collectAllShorts();
-  if (!shorts.length) {
+  const fetched = await collectAllShorts();
+  if (!fetched.length) {
     console.error('ショートが 1 件も見つかりませんでした。data/shorts.js は書き換えません。');
     process.exit(1);
+  }
+  const shorts = await sortNewestFirst(fetched);
+  if (NO_THUMBS) {
+    const have = shorts.filter((s) => fs.existsSync(path.join(ytDir, `${s.id}.webp`)));
+    console.log(`--no-thumbs: サムネイルは触りません（サムネイルのある ${have.length} / ${shorts.length} 本を書き出します）。`);
+    writeShortsJs(have);
+    return;
   }
   console.log(`合計 ${shorts.length} 本を取得しました。サムネイルを保存します…`);
 
@@ -325,6 +375,11 @@ async function main() {
     process.exit(1);
   }
 
+  writeShortsJs(okShorts);
+}
+
+/** data/shorts.js の shorts:begin 〜 shorts:end を書き換える */
+function writeShortsJs(okShorts) {
   const body = okShorts
     .map((s) => `  { id: ${jsString(s.id)}, title: ${jsString(s.title)} },`)
     .join('\n');
