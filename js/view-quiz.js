@@ -13,6 +13,20 @@
  *   'w2m' 語 → 意味（既定）
  *   'm2w' 意味 → 語
  *
+ * 問う語義（?sense=）:
+ *   'first' 第一義だけ（既定）
+ *   'all'   その語のすべての語義から 1 つ（多義語の 2 つ目以降も問う）。
+ *           文章を指定したとき（?passage=）は、その文脈の語義を問うので効かない。
+ *
+ * 出題の順（?order=）:
+ *   'smart'  苦手 → 復習の日が来た語 → 未学習 → 覚えた語 の順に選ぶ（既定）。
+ *            同じ組の中ではシャッフルする。問題数より語が多いときに効く。
+ *   'random' 完全にランダム
+ *
+ * 選択肢は { word, label } で持つ（label は画面に出す文字列）。
+ * 誤答は「正解の語のどれかの語義と同じ字面」にならないものだけを選ぶ
+ * （別の語が同じ語義を持つと、誤答のはずの選択肢も正解になってしまうため）。
+ *
  * 結果は localStorage に記録する（store.recordAnswer が面倒を見る）。
  * 不正解なら 'weak'。正解なら 'known' だが、苦手の語だけは 2 回続けて
  * 正解するまで 'weak' のまま（4 択のまぐれ当たりで苦手が消えないように）。
@@ -25,9 +39,19 @@
   var C = K.components;
   var el = U.el;
 
-  /** 同品詞から誤答を 3 つ選ぶ */
-  function pickDistractors(answer, pool, mode) {
-    var used = new Set([answer.primaryMeaning]);
+  function pickOne(list) { return list[Math.floor(Math.random() * list.length)]; }
+
+  /** その語で問う語義。sense が 'all' なら全語義から 1 つ、そうでなければ第一義 */
+  function senseOf(w, sense) {
+    if (sense === 'all' && !w.isPassageWord && w.meanings && w.meanings.length > 1) return pickOne(w.meanings);
+    return w.primaryMeaning;
+  }
+
+  /** 同品詞から誤答を 3 つ選ぶ。戻り値は { word, label } の配列
+   *  asked は正解として問う語義（w2m では正解の選択肢、m2w では問題文になる） */
+  function pickDistractors(answer, asked, pool, mode, sense) {
+    var answerMeanings = new Set((answer.meanings || []).concat([answer.primaryMeaning, asked]));
+    var used = new Set(mode === 'm2w' ? [answer.kana] : []);
     var samePos = pool.filter(function (w) {
       return w.pos === answer.pos && w.id !== answer.id;
     });
@@ -35,30 +59,52 @@
     function take(list) {
       U.shuffle(list).forEach(function (w) {
         if (chosen.length >= 3) return;
-        var key = mode === 'm2w' ? w.kana : w.primaryMeaning;
-        var ansKey = mode === 'm2w' ? answer.kana : answer.primaryMeaning;
-        if (key === ansKey) return;              // 見た目が同じ選択肢は除く
-        if (used.has(key)) return;
-        used.add(key);
-        chosen.push(w);
+        if (chosen.some(function (c) { return c.word === w; })) return;
+        var label;
+        if (mode === 'm2w') {
+          // 意味 → 語：問う語義を自分も持っている語は、選ばれても正解になるので外す
+          if ((w.meanings || [w.primaryMeaning]).indexOf(asked) >= 0) return;
+          label = w.kana;
+        } else {
+          // 語 → 意味：正解の語のどれかの語義と同じ字面は、誤答にできない
+          label = senseOf(w, sense);
+          if (answerMeanings.has(label)) label = w.primaryMeaning;
+          if (answerMeanings.has(label)) return;
+        }
+        if (used.has(label)) return;              // 見た目が同じ選択肢は除く
+        used.add(label);
+        chosen.push({ word: w, label: label });
       });
     }
     take(samePos);
-    if (chosen.length < 3) {
-      take(pool.filter(function (w) { return w.id !== answer.id && chosen.indexOf(w) < 0; }));
-    }
-    if (chosen.length < 3) {
-      take(K.index.words.filter(function (w) { return w.id !== answer.id && chosen.indexOf(w) < 0; }));
-    }
+    if (chosen.length < 3) take(pool.filter(function (w) { return w.id !== answer.id; }));
+    if (chosen.length < 3) take(K.index.words.filter(function (w) { return w.id !== answer.id; }));
     return chosen.slice(0, 3);
   }
 
-  function buildQuestions(deck, count, mode) {
+  /** 出題する語を count 個選ぶ。order が 'smart' なら
+   *  苦手 → 復習の日が来た「覚えた」語 → 未学習 → 覚えた語 の順（組の中はシャッフル） */
+  function pickWords(deck, count, order) {
+    if (order !== 'smart') return U.shuffle(deck).slice(0, count);
+    var groups = [[], [], [], []];
+    deck.forEach(function (w) {
+      var st = K.store.getStatus(w.id);
+      var g = st === 'weak' ? 0 : (st === 'known' ? (K.store.isDue(w.id) ? 1 : 3) : 2);
+      groups[g].push(w);
+    });
+    var picked = [];
+    groups.forEach(function (g) { picked = picked.concat(U.shuffle(g)); });
+    // 出題の並びまで「苦手が先」だと単調なので、選んだあとで混ぜる
+    return U.shuffle(picked.slice(0, count));
+  }
+
+  function buildQuestions(deck, count, mode, sense, order) {
     var pool = deck.length >= 8 ? deck : K.index.words; // 誤答の母集団
-    return U.shuffle(deck).slice(0, count).map(function (w) {
-      var distractors = pickDistractors(w, pool, mode);
-      var choices = U.shuffle([w].concat(distractors));
-      return { word: w, choices: choices };
+    return pickWords(deck, count, order).map(function (w) {
+      var asked = senseOf(w, sense);
+      var distractors = pickDistractors(w, asked, pool, mode, sense);
+      var choices = U.shuffle([{ word: w, label: mode === 'm2w' ? w.kana : asked }].concat(distractors));
+      return { word: w, asked: asked, choices: choices };
     });
   }
 
@@ -66,6 +112,8 @@
     var state = Object.assign({ sort: 'kana' }, query);
     var mode = state.mode === 'm2w' ? 'm2w' : 'w2m';
     var count = Number(state.count) || Number(K.store.getPref('quizCount', 10)) || 10;
+    var sense = (state.sense || K.store.getPref('quizSense', 'first')) === 'all' ? 'all' : 'first';
+    var order = (state.order || K.store.getPref('quizOrder', 'smart')) === 'random' ? 'random' : 'smart';
 
     // ?passage= があればその文章の語（文章固有語を含む）が出題対象になる
     var deck = C.applyFilters(C.deckSource(state), state);
@@ -114,12 +162,40 @@
             return o;
           }))
         ]),
-        el('p', { class: 'muted small', text: '出題対象：' + deck.length + ' 語（誤答は同じ品詞の語から選びます）' })
+        el('label', { class: 'field' }, [
+          el('span', { class: 'field-label', text: '問う語義' }),
+          el('select', {
+            disabled: !!state.passage,
+            onChange: function (e) {
+              K.store.setPref('quizSense', e.target.value);
+              onChange({ sense: e.target.value });
+            }
+          }, [['first', '第一義だけ'], ['all', 'すべての語義から']].map(function (o) {
+            var opt = el('option', { value: o[0], text: o[1] });
+            if (o[0] === sense) opt.selected = true;
+            return opt;
+          }))
+        ]),
+        el('label', { class: 'field' }, [
+          el('span', { class: 'field-label', text: '出題の順' }),
+          el('select', {
+            onChange: function (e) {
+              K.store.setPref('quizOrder', e.target.value);
+              onChange({ order: e.target.value });
+            }
+          }, [['smart', '苦手・未学習を優先'], ['random', 'ランダム']].map(function (o) {
+            var opt = el('option', { value: o[0], text: o[1] });
+            if (o[0] === order) opt.selected = true;
+            return opt;
+          }))
+        ]),
+        el('p', { class: 'muted small', text: '出題対象：' + deck.length + ' 語（誤答は同じ品詞の語から選びます）' +
+          (state.passage ? '。文章を指定したときは、その文脈での語義を問います。' : '') })
       ]));
     }
 
     function start() {
-      questions = buildQuestions(deck, Math.min(count, deck.length), mode);
+      questions = buildQuestions(deck, Math.min(count, deck.length), mode, sense, order);
       qi = 0;
       answers = [];
       locked = false;
@@ -148,7 +224,7 @@
       var q = questions[qi];
       var w = q.word;
 
-      var promptText = mode === 'm2w' ? w.primaryMeaning : w.kana;
+      var promptText = mode === 'm2w' ? q.asked : w.kana;
       var promptSub = mode === 'm2w'
         ? '（' + w.pos + '・' + w.levelLabel + '）'
         : (w.kanji ? '〔' + w.kanji + '〕' : '');
@@ -167,7 +243,7 @@
       var card = el('div', { class: 'card quiz-card' });
 
       q.choices.forEach(function (c, n) {
-        var label = mode === 'm2w' ? c.kana : c.primaryMeaning;
+        var label = c.label;
         var btn = el('button', {
           type: 'button',
           class: 'quiz-choice',
@@ -182,13 +258,13 @@
       function choose(c, btn) {
         if (locked) return;
         locked = true;
-        var correct = c.id === w.id;
+        var correct = c.word.id === w.id;
         K.store.recordAnswer(w.id, correct);
         answers.push({ word: w, chosen: c, correct: correct });
 
         Array.prototype.forEach.call(choicesWrap.children, function (b, n) {
           b.disabled = true;
-          var cw = q.choices[n];
+          var cw = q.choices[n].word;
           if (cw.id === w.id) b.classList.add('is-correct');
         });
         if (!correct) btn.classList.add('is-wrong');
@@ -201,7 +277,14 @@
           el('span', { class: 'badge pos', text: w.pos }),
           C.levelBadge(w)
         ]));
-        feedback.appendChild(el('p', { class: 'feedback-meaning', text: w.meanings.join('／') }));
+        /* 多義語で 2 つ目以降の語義を問うたときは、どの語義だったかを太字で示す */
+        var meaningLine = el('p', { class: 'feedback-meaning' });
+        w.meanings.forEach(function (m, n) {
+          if (n) meaningLine.appendChild(document.createTextNode('／'));
+          meaningLine.appendChild(sense === 'all' && w.meanings.length > 1 && m === q.asked
+            ? el('b', { text: m }) : document.createTextNode(m));
+        });
+        feedback.appendChild(meaningLine);
         if (w.isPassageWord) {
           feedback.appendChild(el('p', {
             class: 'muted small',
@@ -310,6 +393,8 @@
       ['q', 'level', 'pos', 'row', 'work', 'passage', 'status', 'mode'].forEach(function (k) {
         if (state[k]) shareQuery[k] = state[k];
       });
+      if (sense === 'all' && !state.passage) shareQuery.sense = 'all';
+      shareQuery.order = 'random';   // 開いた人の学習履歴に左右されない条件にする
       shareQuery.count = answers.length;
       resultCard.appendChild(C.shareButtons({
         label: '結果を共有',
