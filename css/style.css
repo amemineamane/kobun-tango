@@ -1135,6 +1135,12 @@ p { margin: 0 0 .8em; }
   transition: transform var(--dur) var(--ease);
 }
 .textbook-work[open] > .textbook-work-head::before { transform: rotate(45deg); }
+/* 静的ページ（tools/build-seo.mjs）の見出しは開閉しない <div> なので、三角と指カーソルを消す。
+   作品名そのものが作品ページへのリンクなので、行の高さいっぱいを押せるようにする */
+div.textbook-work-head { cursor: auto; }
+div.textbook-work-head::before { content: none; }
+h2.textbook-work-name { margin: 0; }
+h2.textbook-work-name a { display: inline-flex; align-items: center; min-height: var(--tap); }
 .textbook-work-name {
   flex: 0 0 auto;
   font-family: var(--font-serif); font-weight: 700;
@@ -1153,7 +1159,6 @@ p { margin: 0 0 .8em; }
   font-size: var(--fs-xs); font-weight: 700; white-space: nowrap;
 }
 .textbook-empty { font-size: var(--fs-sm); margin: 0; padding: 0 var(--sp-3) var(--sp-3); }
-.textbook-work-exam { margin: .35rem 0 .1rem; display: flex; gap: .35rem; flex-wrap: wrap; }
 
 /* 1 編 1 行。行全体が本文ページへのリンク */
 .passage-rows { border-top: 1px solid var(--line); }
@@ -1176,6 +1181,12 @@ p { margin: 0 0 .8em; }
 }
 .passage-row-title { font-family: var(--font-serif); font-weight: 700; letter-spacing: .02em; line-height: var(--lh-tight); }
 .passage-row-section { font-size: var(--fs-xs); }
+/* 本文の書き出し。静的ページだけが出す（アプリの行には無い） */
+.passage-row-lead {
+  flex: 1 1 100%; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-family: var(--font-serif); font-size: var(--fs-xs); color: var(--fg-muted);
+}
 .passage-row-recent { background: var(--accent); color: var(--accent-fg); border-color: transparent; }
 .passage-row-progress { flex: 0 0 3rem; text-align: right; }
 .passage-row-progress .progress { display: block; height: 4px; }
@@ -1236,8 +1247,8 @@ p { margin: 0 0 .8em; }
 }
 
 /* ============================================================ 14. 文章 */
-/* 文章カードは検索エンジン向けの静的ページ（tools/build-seo.mjs）だけが使う。
-   アプリの画面は 1 編 1 行の .passage-row（13-b）にそろえてある。 */
+/* 静的ページの「作品一覧」（k/index.html。tools/build-seo.mjs）の作品カードだけが使う。
+   文章の一覧は、アプリも静的ページも 1 編 1 行の .passage-row（13-b）にそろえてある。 */
 .passage-grid { display: grid; grid-template-columns: 1fr; gap: var(--sp-3); }
 @media (min-width: 700px) { .passage-grid { grid-template-columns: 1fr 1fr; } }
 

@@ -219,6 +219,25 @@ passages.forEach((p) => {
 });
 
 /**
+ * 文章 1 編 1 行の目次。アプリの K.components.passageRows() と同じ見た目（同じクラス）。
+ * 静的ページは学習履歴を持たないので、右端には「覚えた数」の代わりに語数を出す。
+ * 本文の書き出しは「冒頭の一文で文章を探す」手がかりになるので、小さく 1 行だけ残す。
+ * @param dir  p/ への相対パス（p/ の中のページなら空）
+ */
+function passageRowsHtml(list, dir) {
+  return '<div class="passage-rows">' + list.map((p) => {
+    const badges = p.exam
+      ? examBadgeHtml(Object.assign({}, examsOf(workById.get(p.workId)).find((e) => e.year === p.exam.year), p.exam))
+      : (p.grade || []).map((g) => `<span class="badge grade">${esc(g)}</span>`).join('');
+    return `<a class="passage-row" href="${dir}${esc(p.id)}.html">
+<span class="passage-row-main"><span class="passage-row-title">${esc(p.title)}</span>` +
+      (p.section && p.section !== p.title ? ` <span class="passage-row-section muted">${esc(p.section)}</span>` : '') +
+      ` ${badges} <span class="passage-row-lead">${esc(((p.paragraphs[0] || {}).text || '').slice(0, 40))}…</span></span>
+<span class="passage-row-progress passage-row-num">語 ${(p.vocab || []).length}</span></a>`;
+  }).join('\n') + '</div>';
+}
+
+/**
  * 単語 → その語が出てくる段落。
  * 品詞分解（tokens）があれば w === wordId のトークンで確定させ、
  * 無ければ vocab[].surface の文字列一致に落とす（アプリと同じ考え方）。
@@ -268,6 +287,7 @@ passages.forEach((p) => {
  *   o.graph      JSON-LD の @graph に入れる配列
  *   o.crumbs     [{ label, href }]（最後の要素はリンクにしない）
  *   o.appHash    「アプリで開く」の飛び先（'#/word/39'）
+ *   o.viewClass  <section class="view"> に足すクラス（省略可）
  *   o.body       <section class="view"> の中身（パンくずと h1 を含む）
  */
 function renderPage(o) {
@@ -333,7 +353,7 @@ ${jsonld({ '@context': 'https://schema.org', '@graph': o.graph })}
 </header>
 
 <main id="app">
-<section class="view">
+<section class="view${o.viewClass ? ' ' + o.viewClass : ''}">
 <nav class="crumbs" aria-label="パンくずリスト">${crumbHtml}</nav>
 ${o.body}
 ${appLink}
@@ -694,13 +714,9 @@ ${exams.length ? `<p class="work-exam-badges">${exams.map(examBadgeHtml).join(''
   }
 
   if (list.length) {
-    body += `<div class="card"><h2 class="card-title">${esc(wk.title)}の教材（${list.length}）</h2><div class="passage-grid">` +
-      list.map((p) => `<a class="passage-card" href="../p/${esc(p.id)}.html">
-<div class="passage-card-head"><span class="passage-card-title">${esc(p.title)}</span></div>
-<p class="passage-card-section muted">${esc(p.section || '')}${(p.grade || []).length ? '　/　' + esc(p.grade.join('・')) : ''}</p>
-<p class="passage-card-lead">${esc(((p.paragraphs[0] || {}).text || '').slice(0, 40))}…</p>
-<p class="passage-card-stats"><span class="badge count">${p.paragraphs.length} 段落</span><span class="badge count">${(p.vocab || []).length} 語</span></p></a>`).join('') +
-      `</div></div>\n`;
+    body += `<div class="card"><h2 class="card-title">${esc(wk.title)}の教材（${list.length}）</h2>` +
+      passageRowsHtml(list, '../p/') +
+      `</div>\n`;
   } else {
     body += `<div class="card"><h2 class="card-title">${esc(wk.title)}の教材</h2><p class="muted">${exams.length
       ? '本文は未収録です。信頼できる翻刻を確認できた作品から順に収めているため、この作品は作品情報（作者・時代・ジャンルと出題された場面）だけを載せています。'
@@ -739,7 +755,7 @@ ${exams.length ? `<p class="work-exam-badges">${exams.map(examBadgeHtml).join(''
     breadcrumbLd(rel, crumbs)
   ];
 
-  return renderPage({ rel, title, desc, graph, crumbs, appHash: `#/work/${wk.id}`, body });
+  return renderPage({ rel, title, desc, graph, crumbs, viewClass: 'view-work', appHash: `#/work/${wk.id}`, body });
 }
 
 /* =====================================================================
@@ -824,16 +840,11 @@ function passageIndexPage() {
   works.forEach((wk) => {
     const list = passagesByWork.get(wk.id) || [];
     if (!list.length) return;
-    body += `<div class="card">
-<h2 class="card-title"><a href="../k/${esc(wk.id)}.html">${esc(wk.title)}</a></h2>
-${examsOf(wk).length ? `<p class="textbook-work-exam">${examsOf(wk).map(examBadgeHtml).join('')}</p>\n` : ''}<p class="muted small">${esc(wk.author)}　/　${esc(wk.era)}　/　${esc(wk.genre)}</p>
-<div class="passage-grid">` +
-      list.map((p) => `<a class="passage-card" href="${esc(p.id)}.html">
-<div class="passage-card-head"><span class="passage-card-title">${esc(p.title)}</span>${p.exam ? examBadgeHtml(Object.assign({}, examsOf(wk).filter((e) => e.year === p.exam.year)[0] || {}, p.exam)) : ''}</div>
-<p class="passage-card-section muted">${esc(p.section || '')}${(p.grade || []).length ? '　/　' + esc(p.grade.join('・')) : ''}</p>
-<p class="passage-card-lead">${esc(((p.paragraphs[0] || {}).text || '').slice(0, 40))}…</p>
-<p class="passage-card-stats"><span class="badge count">${p.paragraphs.length} 段落</span><span class="badge count">${(p.vocab || []).length} 語</span>${tokens[p.id] ? '<span class="badge count">品詞分解あり</span>' : ''}</p></a>`).join('') +
-      `</div></div>\n`;
+    body += `<div class="card textbook-work">
+<div class="textbook-work-head"><h2 class="textbook-work-name"><a href="../k/${esc(wk.id)}.html">${esc(wk.title)}</a></h2>
+<span class="textbook-work-meta muted">${esc(wk.author)}　/　${esc(wk.era)}　/　${esc(wk.genre)}</span>
+<span class="textbook-work-count muted">${list.length} 編</span></div>
+` + passageRowsHtml(list, '') + `</div>\n`;
   });
 
   return renderPage({
