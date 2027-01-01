@@ -5,14 +5,18 @@
  * 中身はすべて既存のデータ・store から組み立てるだけで、
  * この画面のためのデータは持たない（KOBUN.index と KOBUN.store だけを読む）。
  *
- *   1. ヒーロー           … アプリの説明と 3 つの大きな導線
- *   2. 学習の状態         … 330 語の進捗（覚えた／苦手／未学習）と「続きから」
- *   3. おすすめ           … 苦手が溜まっていれば復習を先頭に固定。そのうえで、
- *                          未学習が残る文章・作品・重要度/品詞（無ければ五十音行）から
- *                          日付シードの擬似乱数で毎日 2〜3 件を選んで添える
- *   4. 入口カード         … 重要度・品詞・教科書の文章・入試の出典作品・古典文法への
- *                          ショートカット（作品への入口は「教科書」#/textbook に一本化した）
- *   5. フッターのリンク   … 使い方 / データについて
+ * 毎日使う人と初めての人では要るものが違うので、先頭だけ出し分ける。
+ *   学習履歴がある … 「今日やること」カード（復習の数と主ボタン → 続きから → 進捗）、
+ *                     その下に「ほかのおすすめ」2 件を小さく
+ *   履歴がない     … アプリの説明と「まずはここから」
+ * その下は共通で、
+ *   さがす         … 重要度・品詞・教科書の文章・文法・入試への入口を 1 枚に集約
+ *                     （作品への入口は「教科書」#/textbook に一本化した）
+ *   制作者・ショート動画・共有・末尾のリンク
+ *                   … 学習の導線より必ず下に置く
+ *
+ * おすすめは、未学習が残る文章・作品・重要度/品詞（無ければ五十音行）・文法ドリルから
+ * 日付シードの擬似乱数で選ぶ（同じ日は同じおすすめになる）。
  *
  * リンク先は既存のクエリ形式に合わせる（#/words?level=S など）。
  * 新しいルールを増やさないので、フィルタが増えてもここは壊れない。
@@ -40,91 +44,133 @@
     ]);
   }
 
-  function statRow(sum) {
-    function stat(cls, label, n) {
-      return el('div', { class: 'stat ' + cls }, [
-        el('span', { class: 'stat-num', text: String(n) }),
-        el('span', { class: 'stat-label', text: label })
+  /** 進捗（帯＋「覚えた／苦手／未学習」の 1 行）。数字はその語の一覧へのリンク */
+  function progressBlock(sum) {
+    function item(cls, label, n, status) {
+      return el('a', { class: 'home-count ' + cls, href: '#/words?status=' + status }, [
+        label + ' ', el('b', { text: String(n) })
       ]);
     }
-    return el('div', { class: 'stat-row' }, [
-      stat('is-known', '覚えた', sum.known),
-      stat('is-weak', '苦手', sum.weak),
-      stat('is-new', '未学習', sum.newCount)
+    return el('div', { class: 'home-progress' }, [
+      progressBar(sum),
+      el('div', { class: 'home-counts' }, [
+        item('is-known', '覚えた', sum.known, 'known'),
+        item('is-weak', '苦手', sum.weak, 'weak'),
+        item('is-new', '未学習', sum.newCount, 'new'),
+        el('span', { class: 'muted small', text: '全 ' + sum.total + ' 語' })
+      ])
+    ]);
+  }
+
+  /** 「続きから」。最後に学習したデッキ・最後に読んだ文章。どちらも無ければ null */
+  function continueBlock() {
+    var deck = K.store.getRecent('deck');
+    var passage = K.store.getRecent('passage');
+    // 「今日の復習」のデッキは、すぐ上の主ボタンと同じもの（済んでいれば空）なので出さない
+    if (deck && /[?&]status=due(&|$)/.test(deck.query || '')) deck = null;
+    if (!deck && !passage) return null;
+    function row(href, kind, title) {
+      return el('a', { class: 'home-row', href: href }, [
+        el('span', { class: 'home-row-kind muted', text: kind }),
+        el('span', { class: 'home-row-title', text: title })
+      ]);
+    }
+    return el('div', { class: 'home-continue' }, [
+      el('h3', { class: 'home-sub', text: '続きから' }),
+      deck ? row('#/study' + (deck.query || ''), '学習', deck.label) : null,
+      passage ? row('#/passage/' + encodeURIComponent(passage.id), '文章',
+        '「' + passage.title + '」' + (passage.workTitle ? passage.workTitle : '')) : null
     ]);
   }
 
   /* ---------------------------------------------------------------
-   * 2. 学習の状態
+   * 今日やること（学習履歴がある人のいちばん上）
+   * ---------------------------------------------------------------
+   * 今日の復習＝苦手の語 ＋ 復習の日が来た「覚えた」語（store.dueSummary）。
+   * 「覚えた」にした語は 1 → 3 → 7 → 14 → 30 → 60 日後に戻ってくる。
+   * 復習が無い日は、おすすめの 1 件めを「次の一手」として同じ場所に出す。
+   * @param nextItem 復習が無いときに出すおすすめ（無ければ null）
    * ------------------------------------------------------------- */
-  function statusCard() {
-    var sum = K.store.summary(K.index.words.length);
-    var started = sum.known + sum.weak > 0;
-    var card = el('div', { class: 'card home-status' }, [
-      el('h2', { class: 'card-title' }, [
-        started ? '学習の状態' : 'まずはここから',
-        el('span', { class: 'muted small', text: '（全 ' + sum.total + ' 語）' })
-      ])
-    ]);
-
-    if (!started) {
-      // 履歴ゼロ。数字を並べても意味がないので、最初の一歩だけを出す。
-      var s = K.index.getLevel('S');
-      card.appendChild(el('p', { class: 'home-first' }, [
-        'まだ学習の記録がありません。まずは ',
-        el('b', { text: 'S 最重要の ' + (s ? s.count : '') + ' 語' }),
-        ' から始めるのがおすすめです（' + (s ? s.desc : '') + '）。'
+  function todayCard(sum, due, nextItem) {
+    var card = el('div', { class: 'card home-today' });
+    if (due.total > 0) {
+      var detail = [];
+      if (due.weak) detail.push('苦手 ' + due.weak + ' 語');
+      if (due.review) detail.push('覚えた語の確認 ' + due.review + ' 語');
+      card.appendChild(el('h2', { class: 'home-today-title' }, [
+        '今日の復習 ', el('span', { class: 'home-today-num', text: String(due.total) }), ' 語'
       ]));
-      card.appendChild(el('div', { class: 'deck-links' }, [
-        el('a', { class: 'btn btn-primary', href: '#/study?level=S', text: 'S ランクの ' + (s ? s.count : '') + ' 語で学習を始める' }),
-        el('a', { class: 'btn', href: '#/words?level=S', text: 'まず一覧で眺める' })
+      card.appendChild(el('p', { class: 'home-today-detail muted small', text: detail.join('・') }));
+      card.appendChild(el('div', { class: 'home-today-actions' }, [
+        el('a', { class: 'btn btn-primary btn-lg', href: '#/study?status=due', text: '今日の復習を始める' }),
+        el('a', { class: 'btn', href: '#/quiz?status=due', text: 'クイズで復習' })
       ]));
-      card.appendChild(el('p', { class: 'muted small', text: '「覚えた／まだ」を押すと、この端末のブラウザに記録されます（サーバーには送りません）。' }));
-      return card;
-    }
-
-    card.appendChild(progressBar(sum));
-    card.appendChild(statRow(sum));
-
-    /* --- 続きから ------------------------------------------------- */
-    var recentDeck = K.store.getRecent('deck');
-    var recentPassage = K.store.getRecent('passage');
-    if (recentDeck || recentPassage) {
-      var links = el('div', { class: 'deck-links' });
-      if (recentDeck) {
-        links.appendChild(el('a', {
-          class: 'btn btn-primary',
-          href: '#/study' + (recentDeck.query || ''),
-          text: '続きから学習（' + recentDeck.label + '）'
-        }));
-      }
-      if (recentPassage) {
-        links.appendChild(el('a', {
-          class: 'btn',
-          href: '#/passage/' + recentPassage.id,
-          text: '「' + recentPassage.title + '」の続きを読む'
-        }));
-      }
-      card.appendChild(el('h3', { class: 'home-sub', text: '続きから' }));
-      card.appendChild(links);
     } else {
-      card.appendChild(el('div', { class: 'deck-links' }, [
-        el('a', { class: 'btn btn-primary', href: '#/study', text: '学習を続ける' }),
-        el('a', { class: 'btn', href: '#/words', text: '単語一覧を見る' })
-      ]));
+      card.appendChild(el('h2', { class: 'home-today-title', text: '今日の復習は終わりです' }));
+      if (nextItem) {
+        card.appendChild(el('p', { class: 'home-today-detail muted small', text: '余裕があれば、次はこちら。' }));
+        card.appendChild(recoItem(nextItem));
+      } else {
+        card.appendChild(el('p', { text: '330 語すべてに学習の記録が付きました。クイズで力だめしをしてみてください。' }));
+        card.appendChild(el('div', { class: 'deck-links' }, [
+          el('a', { class: 'btn btn-primary', href: '#/quiz', text: '330 語からクイズ' }),
+          el('a', { class: 'btn', href: '#/textbook', text: '教科書を開く' })
+        ]));
+      }
     }
+    var cont = continueBlock();
+    if (cont) card.appendChild(cont);
+    card.appendChild(progressBlock(sum));
     return card;
   }
 
   /* ---------------------------------------------------------------
-   * 3. おすすめ
+   * はじめての人（学習履歴なし）
+   * 数字を並べても意味がないので、説明と最初の一歩だけを 1 枚で出す。
+   * ------------------------------------------------------------- */
+  function welcomeCard() {
+    var s = K.index.getLevel('S');
+    var n = s ? s.count : '';
+    return el('div', { class: 'home-hero' }, [
+      el('h1', { class: 'home-hero-title', text: '古文単語帳' }),
+      el('p', { class: 'home-hero-lead' }, [
+        '入試向けの古文単語 ',
+        el('b', { text: K.index.words.length + ' 語' }),
+        ' と、教科書の定番教材・共通テストの出典 ',
+        el('b', { text: K.index.passages.length + ' 編' }),
+        ' の文章で学ぶ単語帳です。'
+      ]),
+      el('div', { class: 'home-first' }, [
+        el('h2', { class: 'home-first-title', text: 'まずはここから' }),
+        el('p', { class: 'small' }, [
+          el('b', { text: 'S 最重要の ' + n + ' 語' }), s ? '（' + s.desc + '）' : '', 'から始めるのがおすすめです。'
+        ]),
+        el('div', { class: 'home-actions' }, [
+          el('a', { class: 'btn btn-primary btn-lg', href: '#/study?level=S', text: 'S ランクの ' + n + ' 語で学習を始める' }),
+          el('a', { class: 'btn', href: '#/words?level=S', text: 'まず一覧で眺める' })
+        ]),
+        el('p', { class: 'muted small', text: '「覚えた／まだ」を押すと、この端末のブラウザに記録されます（サーバーには送りません）。' })
+      ]),
+      el('div', { class: 'home-actions home-actions-sub' }, [
+        el('a', { class: 'btn', href: '#/textbook', text: '教科書の文章を読む' }),
+        el('a', { class: 'btn', href: '#/quiz', text: 'クイズ' }),
+        K.index.grammar ? el('a', { class: 'btn', href: '#/grammar', text: '文法を調べる' }) : null
+      ]),
+      // 学習の記録はまだ無くても、文章だけ先に読んだ人はここから戻れる
+      continueBlock()
+    ]);
+  }
+
+  /* ---------------------------------------------------------------
+   * おすすめ
    * ---------------------------------------------------------------
-   * 今日の復習（苦手の語＋復習の日が来た「覚えた」語）があれば、先頭に固定で出す。
-   * そのうえで、未学習が残っている「文章」「作品」「重要度・品詞」
-   * （どれも無ければ最後の手段として五十音行）から、日付をシードにした
-   * 決定的な擬似乱数で毎日 2〜3 件を選んで下に添える
-   * （復習を出しているときは 2 件、復習ゼロなら 2〜3 件）。
-   * 同じ日にホームを何度開いても同じおすすめになるが、日が変われば変わる。
+   * 未学習が残っている「文章」「作品」「重要度・品詞」と文法ドリル
+   * （どれも足りなければ最後の手段として五十音行）から、日付をシードにした
+   * 決定的な擬似乱数で選ぶ。同じ日にホームを何度開いても同じおすすめになるが、
+   * 日が変われば変わる。
+   * 1 件は { lead, links, row } の素のデータで持ち、場所によって 2 通りに描く。
+   *   recoItem(item) … 説明文＋ボタン 2 個（「今日やること」の次の一手）
+   *   recoRow(item)  … 1 行のリンク（その下の「ほかのおすすめ」）
    * ------------------------------------------------------------- */
 
   /** 'YYYYMMDD' を数値にしたものをシードにする（今日は同じ、日が変われば変わる） */
@@ -205,18 +251,31 @@
     }).filter(function (c) { return c.unlearned > 0; });
   }
 
-  /* --- 候補 1 件を「説明文＋ボタン 2 個」に組み立てる ---------------- */
+  /* --- 候補 1 件を描く ------------------------------------------------ */
 
-  function recoItem(lead, links) {
+  function recoItem(item) {
     return el('div', { class: 'reco-item' }, [
-      el('p', {}, lead),
-      el('div', { class: 'deck-links' }, links)
+      el('p', {}, item.lead),
+      el('div', { class: 'deck-links' }, item.links)
     ]);
   }
 
+  function recoRow(item) {
+    return el('a', { class: 'home-row', href: item.row.href }, [
+      el('span', { class: 'home-row-kind muted', text: item.row.kind }),
+      el('span', { class: 'home-row-title', text: item.row.title }),
+      item.row.sub ? el('span', { class: 'home-row-sub muted', text: item.row.sub }) : null
+    ]);
+  }
+
+  /* --- 候補 1 件を組み立てる ------------------------------------------ */
+
+  function reco(row, lead, links) { return { row: row, lead: lead, links: links }; }
+
   function passageRecoItem(c) {
     var work = K.index.getWork(c.passage.workId);
-    return recoItem(
+    return reco(
+      { kind: '文章', title: '「' + c.passage.title + '」' + (work ? work.title : ''), sub: '未学習 ' + c.unlearned + ' 語', href: '#/passage/' + encodeURIComponent(c.passage.id) },
       [
         el('b', { text: '「' + c.passage.title + '」' }),
         work ? el('span', { class: 'muted', text: '（' + work.title + '）' }) : '',
@@ -231,7 +290,8 @@
   }
 
   function workRecoItem(c) {
-    return recoItem(
+    return reco(
+      { kind: '作品', title: '「' + c.work.title + '」の単語', sub: '未学習 ' + c.unlearned + ' 語', href: '#/study?work=' + encodeURIComponent(c.work.id) },
       [
         el('b', { text: '「' + c.work.title + '」' }),
         'の単語 ' + c.total + ' 語のうち未学習は ',
@@ -247,7 +307,8 @@
   function levelPosRecoItem(c) {
     if (c.kind === 'level') {
       var l = c.level;
-      return recoItem(
+      return reco(
+      { kind: '重要度', title: l.code + ' ' + l.label, sub: '未学習 ' + c.unlearned + ' 語', href: '#/study?level=' + l.code + '&status=new' },
         [
           el('b', { text: l.code + ' ' + l.label }),
           'の未学習 ', el('b', { text: c.unlearned + ' 語' }),
@@ -259,7 +320,8 @@
         ]
       );
     }
-    return recoItem(
+    return reco(
+      { kind: '品詞', title: c.pos, sub: '未学習 ' + c.unlearned + ' 語', href: '#/study?pos=' + encodeURIComponent(c.pos) + '&status=new' },
       [
         el('b', { text: c.pos } ),
         'の未学習 ', el('b', { text: c.unlearned + ' 語' }),
@@ -273,9 +335,10 @@
   }
 
   function rowRecoItem(c) {
-    return recoItem(
+    return reco(
+      { kind: '五十音', title: c.row, sub: '未学習 ' + c.unlearned + ' 語', href: '#/study?row=' + encodeURIComponent(c.row) + '&status=new' },
       [
-        el('b', { text: c.row + '行' }),
+        el('b', { text: c.row }),
         'の未学習 ', el('b', { text: c.unlearned + ' 語' }),
         ' はいかがですか。'
       ],
@@ -304,7 +367,10 @@
       : ['文法ドリルの直近の正答率は ', el('b', { text: pct + '%' }),
          ' です。もう 1 セット解くと、まだ迷う項目が見つかります。'];
 
-    return recoItem(lead, [
+    return reco({
+      kind: '文法', title: '文法ドリル 10 問',
+      sub: pct == null ? '' : '最近の正答率 ' + pct + '%', href: '#/grammar/drill'
+    }, lead, [
       el('a', { class: 'btn btn-primary', href: '#/grammar/drill', text: '文法ドリル 10 問' }),
       el('a', { class: 'btn', href: '#/grammar', text: '文法の解説を見る' })
     ]);
@@ -338,215 +404,81 @@
     return items;
   }
 
-  function recommendCard() {
-    var sum = K.store.summary(K.index.words.length);
-    var card = el('div', { class: 'card home-reco' }, [
-      el('h2', { class: 'card-title', text: '今日のおすすめ' })
+  /* ---------------------------------------------------------------
+   * さがす（単語・文章・文法・入試への入口）
+   * ---------------------------------------------------------------
+   * 以前は 5 枚のカードに説明文とタイルを並べていて、スマホでは画面 2 枚ぶんを
+   * 占めていた。入口は「どこへ行けるか」が分かれば足りるので、1 枚にまとめて
+   * 見出し＋チップだけにし、説明はそれぞれの画面に任せる。
+   * ------------------------------------------------------------- */
+  function findGroup(title, more, body) {
+    return el('div', { class: 'find-group' }, [
+      el('div', { class: 'find-head' }, [
+        el('h3', { class: 'find-title', text: title }),
+        more ? el('a', { class: 'find-more', href: more.href, text: more.text }) : null
+      ]),
+      body
     ]);
-
-    /* 今日の復習＝苦手の語 ＋ 復習の日が来た「覚えた」語（store.dueSummary）。
-       「覚えた」にした語は 1 → 3 → 7 → 14 → 30 → 60 日後に戻ってくる。 */
-    var due = K.store.dueSummary();
-    if (due.total > 0) {
-      var detail = [];
-      if (due.weak) detail.push('苦手 ' + due.weak + ' 語');
-      if (due.review) detail.push('覚えた語の確認 ' + due.review + ' 語');
-      card.appendChild(el('p', {}, [
-        el('b', { text: '今日の復習が ' + due.total + ' 語' }),
-        ' あります（' + detail.join('・') + '）。',
-        due.review ? '覚えた語も、日をあけて確かめると忘れにくくなります。' : 'まとめて復習すると定着が早くなります。'
-      ]));
-      card.appendChild(el('div', { class: 'deck-links' }, [
-        el('a', { class: 'btn btn-primary', href: '#/study?status=due', text: '今日の復習 ' + due.total + ' 語を始める' }),
-        el('a', { class: 'btn', href: '#/quiz?status=due', text: 'クイズで復習' }),
-        el('a', { class: 'btn btn-ghost', href: '#/words?status=due', text: '一覧で見る' })
-      ]));
-      pickRecoItems(2).forEach(function (item) { card.appendChild(item); });
-      return card;
-    }
-
-    var items = pickRecoItems(3);
-    if (!items.length) {
-      card.appendChild(el('p', { text: '330 語すべてに学習の記録が付きました。クイズで力だめしをしてみてください。' }));
-      card.appendChild(el('div', { class: 'deck-links' }, [
-        el('a', { class: 'btn btn-primary', href: '#/quiz', text: '330 語からクイズ' }),
-        el('a', { class: 'btn', href: '#/textbook', text: '文章を読む' })
-      ]));
-      return card;
-    }
-
-    card.appendChild(el('p', { class: 'muted small' }, [
-      '未学習が ', el('b', { text: sum.newCount + ' 語' }), ' 残っています。きょうのおすすめはこちら。'
-    ]));
-    items.forEach(function (item) { card.appendChild(item); });
-    return card;
   }
 
-  /* ---------------------------------------------------------------
-   * 4. 入口カード
-   * ------------------------------------------------------------- */
-  function levelCard() {
-    var card = el('div', { class: 'card' }, [
-      el('h2', { class: 'card-title', text: '重要度から選ぶ' }),
-      el('p', { class: 'muted small', text: 'S → A → B の順に、入試での問われやすさが下がります。まず S から固めるのが近道です。' })
+  function findChip(href, label, count) {
+    return el('a', { class: 'find-chip', href: href }, [
+      el('span', { text: label }),
+      count != null ? el('span', { class: 'find-chip-count muted', text: String(count) }) : null
     ]);
-    var grid = el('div', { class: 'entry-grid' });
-    K.index.levels.forEach(function (l) {
-      var ids = K.index.words.filter(function (w) { return w.level === l.code; })
-        .map(function (w) { return w.id; });
-      var s = K.store.summaryOf(ids);
-      grid.appendChild(el('a', { class: 'entry-card lv-' + l.code, href: '#/words?level=' + l.code }, [
-        el('span', { class: 'entry-card-head' }, [
+  }
+
+  function findCard() {
+    var idx = K.index;
+    var card = el('div', { class: 'card home-find' }, [
+      el('h2', { class: 'card-title', text: 'さがす' })
+    ]);
+    var wrap = el('div', { class: 'find-groups' });
+    card.appendChild(wrap);
+
+    /* 重要度。色だけでは伝わらないので「S 最重要」の形は必ず保つ */
+    wrap.appendChild(findGroup('単語を重要度から', { href: '#/words', text: '単語一覧 →' },
+      el('div', { class: 'find-levels' }, idx.levels.map(function (l) {
+        var s = K.store.summaryOf(idx.words.filter(function (w) { return w.level === l.code; })
+          .map(function (w) { return w.id; }));
+        return el('a', { class: 'find-level lv-' + l.code, href: '#/words?level=' + l.code, title: l.desc }, [
           el('span', { class: 'badge level level-' + l.code }, [
             el('span', { class: 'level-code', text: l.code }),
             el('span', { class: 'level-name', text: l.label })
           ]),
-          el('span', { class: 'entry-card-count', text: l.count + ' 語' })
-        ]),
-        el('span', { class: 'entry-card-desc', text: l.desc }),
-        el('span', { class: 'entry-card-progress muted', text: '覚えた ' + s.known + ' / ' + l.count })
-      ]));
-    });
-    card.appendChild(grid);
-    return card;
-  }
+          el('span', { class: 'find-level-count', text: l.count + ' 語' }),
+          el('span', { class: 'find-level-known muted', text: '覚えた ' + s.known })
+        ]);
+      }))));
 
-  function posCard() {
-    var card = el('div', { class: 'card' }, [
-      el('h2', { class: 'card-title', text: '品詞から選ぶ' })
-    ]);
-    var list = el('div', { class: 'tile-list' });
-    K.index.posList.forEach(function (p) {
-      var n = K.index.words.filter(function (w) { return w.pos === p; }).length;
-      list.appendChild(el('a', { class: 'tile', href: '#/words?pos=' + encodeURIComponent(p) }, [
-        el('span', { class: 'tile-title', text: p }),
-        el('span', { class: 'tile-sub muted', text: n + ' 語' })
-      ]));
-    });
-    card.appendChild(list);
-    card.appendChild(el('p', { class: 'muted small', text: '五十音行から引くこともできます（単語一覧の「五十音行」）。' }));
-    return card;
-  }
+    wrap.appendChild(findGroup('単語を品詞から', null,
+      el('div', { class: 'find-chips' }, idx.posList.map(function (p) {
+        return findChip('#/words?pos=' + encodeURIComponent(p), p,
+          idx.words.filter(function (w) { return w.pos === p; }).length);
+      }))));
 
-  /* 「作品から選ぶ」の入口カードは廃止した。作品の入口は「教科書」
-     （#/textbook）の見出し行に統合してあり、二重にすると迷うため。 */
+    /* 教科書の文章。学年はそのまま教科書の ?grade= に渡す。
+       入試（共通テスト・センター試験の出典）も学年の 1 つとして並ぶ。 */
+    wrap.appendChild(findGroup('教科書の文章（' + idx.passages.length + ' 編）',
+      { href: '#/textbook', text: '教科書を開く →' },
+      el('div', { class: 'find-chips' }, idx.grades.map(function (g) {
+        return findChip('#/textbook?grade=' + encodeURIComponent(g), g === idx.EXAM_GRADE ? '入試の出典' : g,
+          idx.passages.filter(function (p) { return (p.grade || []).indexOf(g) >= 0; }).length);
+      }))));
 
-  function passageCard() {
-    var card = el('div', { class: 'card' }, [
-      el('h2', { class: 'card-title' }, [
-        '教科書の文章から選ぶ',
-        el('span', { class: 'muted small', text: '（' + K.index.passages.length + ' 編）' })
-      ]),
-      el('p', { class: 'muted small', text: '原文と現代語訳を並べて読み、その文章に出てくる語だけで学習できます。' })
-    ]);
-
-    // 学年でしぼった入口（教科書の ?grade= にそのまま渡す）
-    var grades = el('div', { class: 'tile-list' });
-    K.index.grades.forEach(function (g) {
-      var n = K.index.passages.filter(function (p) { return (p.grade || []).indexOf(g) >= 0; }).length;
-      grades.appendChild(el('a', { class: 'tile', href: '#/textbook?grade=' + encodeURIComponent(g) }, [
-        el('span', { class: 'tile-title', text: g }),
-        el('span', { class: 'tile-sub muted', text: n + ' 編' })
-      ]));
-    });
-    card.appendChild(grades);
-
-    // 直近の 4 編だけ名前で見せる（全部は教科書へ）
-    var grid = el('div', { class: 'entry-grid' });
-    K.index.passages.slice(0, 4).forEach(function (p) {
-      var work = K.index.getWork(p.workId);
-      var s = K.store.summaryOf(K.index.deckOfPassage(p.id).map(function (w) { return w.id; }));
-      grid.appendChild(el('a', { class: 'entry-card', href: '#/passage/' + p.id }, [
-        el('span', { class: 'entry-card-head' }, [
-          el('span', { class: 'entry-card-title', text: p.title }),
-          el('span', { class: 'entry-card-count', text: '語 ' + s.total })
-        ]),
-        el('span', { class: 'entry-card-desc', text: (work ? work.title : '') + (p.section ? '　' + p.section : '') }),
-        el('span', { class: 'entry-card-progress muted', text: '覚えた ' + s.known + ' / ' + s.total })
-      ]));
-    });
-    card.appendChild(grid);
-    card.appendChild(el('p', { class: 'home-more' }, [
-      el('a', { href: '#/textbook', text: '教科書の文章をすべて見る →' })
-    ]));
-    return card;
-  }
-
-  /* 古典文法への入口。助動詞・助詞・敬語・活用・識別の項目数と、
-     文法ドリルの直近の正答率（履歴があれば）を添える。
-     data/grammar.js が無い環境では null を返し、カードごと出さない。 */
-  function grammarCard() {
-    var g = K.index.grammar;
-    if (!g) return null;
-    var cats = K.index.grammarCategories;
-    var total = cats.reduce(function (n, c) { return n + c.count; }, 0);
-
-    var card = el('div', { class: 'card' }, [
-      el('h2', { class: 'card-title' }, [
-        '古典文法',
-        el('span', { class: 'muted small', text: '（' + total + ' 項目）' })
-      ]),
-      el('p', { class: 'muted small', text: '助動詞の接続と活用、助詞の用法、敬語、識別。用例は教科書の文章の品詞分解から自動で集めているので、実際の原文で確かめられます。' })
-    ]);
-
-    var tiles = el('div', { class: 'tile-list' });
-    cats.forEach(function (c) {
-      tiles.appendChild(el('a', { class: 'tile', href: '#/grammar/' + c.key }, [
-        el('span', { class: 'tile-title', text: c.label }),
-        el('span', { class: 'tile-sub muted', text: c.count + ' 項目' })
-      ]));
-    });
-    card.appendChild(tiles);
-
-    var log = (K.store.getGrammarLog && K.store.getGrammarLog()) || [];
-    var recent = log.slice(0, 5);
-    var t = 0, c2 = 0;
-    recent.forEach(function (r) { t += r.total || 0; c2 += r.correct || 0; });
-    if (t) {
-      card.appendChild(el('p', { class: 'grammar-recent muted small' }, [
-        '文法ドリルの最近の正答率　',
-        el('b', { text: Math.round(c2 / t * 100) + '%' }),
-        '（直近 ' + recent.length + ' セット）'
-      ]));
+    /* 古典文法。data/grammar.js が無い環境では出さない */
+    if (idx.grammar) {
+      // 文法ドリルの最近の正答率（直近 5 セット）。履歴があるときだけ見出しに添える
+      var t = 0, ok = 0;
+      ((K.store.getGrammarLog && K.store.getGrammarLog()) || []).slice(0, 5).forEach(function (r) {
+        t += r.total || 0; ok += r.correct || 0;
+      });
+      var rate = t ? '（ドリル正答率 ' + Math.round(ok / t * 100) + '%）' : '';
+      wrap.appendChild(findGroup('古典文法' + rate, { href: '#/grammar/drill', text: '文法ドリル →' },
+        el('div', { class: 'find-chips' }, idx.grammarCategories.map(function (c) {
+          return findChip('#/grammar/' + c.key, c.label, c.count);
+        }))));
     }
-    card.appendChild(el('div', { class: 'deck-links' }, [
-      el('a', { class: 'btn btn-primary', href: '#/grammar/drill', text: '文法ドリル 10 問' }),
-      el('a', { class: 'btn', href: '#/grammar', text: '文法の解説を読む' })
-    ]));
-    return card;
-  }
-
-  /* 入試（共通テスト・センター試験）の出典作品への入口。
-     教科書ページの後半のセクション（#/textbook?grade=入試）に直行する。
-     並びは K.index.examWorks（出題年の新しい順）をそのまま使う。 */
-  function examCard() {
-    var works = K.index.examWorks;
-    if (!works.length) return null;
-    var withText = K.index.passages.filter(K.index.isExamPassage);
-    var href = '#/textbook?grade=' + encodeURIComponent(K.index.EXAM_GRADE);
-
-    var card = el('div', { class: 'card' }, [
-      el('h2', { class: 'card-title' }, [
-        '入試の出典作品',
-        el('span', { class: 'muted small', text: '（' + works.length + ' 作品）' })
-      ]),
-      el('p', { class: 'muted small', text: '共通テストは教科書に載らない作品から出題されます。2016 年度以降の出典を出題年の新しい順に並べました。本文のある ' + withText.length + ' 編は原文・現代語訳・品詞分解で読めます。' })
-    ]);
-
-    // 直近の 6 作品だけ名前で見せる（全部は教科書の入試セクションへ）
-    var list = el('div', { class: 'tile-list' });
-    works.slice(0, 6).forEach(function (w) {
-      var e = K.index.examsOfWork(w.id)[0];
-      var n = K.index.passagesOfWork(w.id).filter(K.index.isExamPassage).length;
-      list.appendChild(el('a', { class: 'tile', href: '#/work/' + w.id }, [
-        el('span', { class: 'tile-title', text: w.title }),
-        el('span', { class: 'tile-sub muted', text: (e ? e.year + ' ' + e.test : '') + (n ? '　本文 ' + n + ' 編' : '') })
-      ]));
-    });
-    card.appendChild(list);
-    card.appendChild(el('p', { class: 'home-more' }, [
-      el('a', { href: href, text: '入試の出典作品をすべて見る →' })
-    ]));
     return card;
   }
 
@@ -555,50 +487,39 @@
    * ------------------------------------------------------------- */
   function render(params, query, container) {
     var section = el('section', { class: 'view view-home' });
+    var sum = K.store.summary(K.index.words.length);
 
-    var hero = el('div', { class: 'home-hero' }, [
-      el('h1', { class: 'home-hero-title', text: '古文単語帳' }),
-      el('p', { class: 'home-hero-lead' }, [
-        '入試向けの古文単語 ',
-        el('b', { text: K.index.words.length + ' 語' }),
-        ' と、教科書の定番教材・共通テストの出典 ',
-        el('b', { text: K.index.passages.length + ' 編' }),
-        ' の文章で学ぶ単語帳です。'
-      ]),
-      el('div', { class: 'home-actions' }, [
-        el('a', { class: 'btn btn-primary btn-lg', href: '#/study', text: '単語を学習する' }),
-        el('a', { class: 'btn btn-lg', href: '#/textbook', text: '教科書の文章を読む' }),
-        el('a', { class: 'btn btn-lg', href: '#/quiz', text: 'クイズ' }),
-        K.index.grammar ? el('a', { class: 'btn btn-lg', href: '#/grammar', text: '文法を調べる' }) : null
-      ]),
-      el('p', { class: 'home-hero-sub muted' }, [
-        el('a', { href: '#/words', text: '単語一覧から探す' }),
-        '　/　',
-        el('a', { href: '#/help', text: '使い方を読む' })
-      ])
-    ]);
-    // 「ホーム画面に追加」（インストールできる環境でだけ出る。それ以外は非表示）
-    hero.appendChild(C.installBlock());
-    section.appendChild(hero);
+    if (sum.known + sum.weak > 0) {
+      var due = K.store.dueSummary();
+      // 復習がある日はおすすめ 2 件を下に添えるだけ。無い日は 1 件めを主役に上げる
+      var items = pickRecoItems(due.total > 0 ? 2 : 3);
+      var next = due.total > 0 ? null : items.shift();
+      section.appendChild(el('h1', { class: 'home-title', text: '今日やること' }));
+      section.appendChild(todayCard(sum, due, next));
+      if (items.length) {
+        section.appendChild(el('div', { class: 'home-reco' }, [
+          el('h2', { class: 'home-sub', text: 'ほかのおすすめ' })
+        ].concat(items.map(recoRow))));
+      }
+    } else {
+      section.appendChild(welcomeCard());
+    }
+
+    section.appendChild(findCard());
 
     // 制作者の YouTube チャンネルへの導線。author.youtube が未設定なら出ない。
     var ytCard = C.youtubeCard({ placement: 'home' });
     if (ytCard) section.appendChild(ytCard);
 
-    section.appendChild(statusCard());
-    section.appendChild(recommendCard());
-    section.appendChild(levelCard());
-    section.appendChild(posCard());
-    section.appendChild(passageCard());
-    var gc = grammarCard();
-    if (gc) section.appendChild(gc);
-    var ec = examCard();
-    if (ec) section.appendChild(ec);
+    // YouTube の動画カード。再生リストが決まらない環境では出ない。
+    var videoCard = C.youtubeVideoCard({ placement: 'home' });
+    if (videoCard) section.appendChild(videoCard);
 
     section.appendChild(el('div', { class: 'card home-share' }, [
       el('h2', { class: 'card-title', text: 'このアプリを共有' }),
-      el('p', { class: 'muted small', text: '同じ範囲を勉強している人に、この URL をそのまま渡せます。' }),
-      C.appShareButtons({ label: '共有' })
+      C.appShareButtons({ label: '共有' }),
+      // 「ホーム画面に追加」（インストールできる環境でだけ出る。それ以外は非表示）
+      C.installBlock()
     ]));
 
     section.appendChild(el('div', { class: 'home-foot' }, [
@@ -607,10 +528,6 @@
       el('a', { href: '#/help?to=history', text: '学習履歴について' }),
       el('a', { href: '#/terms', text: '利用規約・プライバシーポリシー' })
     ]));
-
-    // 末尾（制作者行の上）に YouTube の動画カード。再生リストが決まらない環境では出ない。
-    var videoCard = C.youtubeVideoCard({ placement: 'home' });
-    if (videoCard) section.appendChild(videoCard);
 
     // 末尾に制作者（フッター相当の小さな行）
     var author = C.authorLine();

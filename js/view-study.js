@@ -58,8 +58,9 @@
 
     function drawFilters() {
       U.clear(filterWrap);
-      filterWrap.appendChild(C.filterBar(state, onChange, { showSort: false }));
-      filterWrap.appendChild(el('label', { class: 'field field-check' }, [
+      // シャッフルは一度決めたらほぼ触らない設定なので、絞り込みの中に入れて
+      // カードを 1 段上に寄せる
+      var shuffleField = el('label', { class: 'field field-check' }, [
         el('input', {
           type: 'checkbox', id: 'f-shuffle', checked: shuffled,
           onChange: function (e) {
@@ -68,7 +69,8 @@
           }
         }),
         el('span', { text: 'カードをシャッフルする' })
-      ]));
+      ]);
+      filterWrap.appendChild(C.filterBar(state, onChange, { showSort: false, extra: [shuffleField] }));
     }
 
     /* 「覚えた／まだ」の入口はここ 1 つ。ボタン・キーボード・スワイプが

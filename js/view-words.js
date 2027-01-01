@@ -8,6 +8,10 @@
  * ?passage=<id> を付けると、母集団が 330 語ではなく「その文章に出てくる語」
  * になる（330 語に無い文章固有語も混ざる）。切り替えは C.deckSource が担当。
  *
+ * 検索欄だけは畳まず、いつも見える位置に出す（searchOutside）。この画面で
+ * いちばん使う操作なので、スマホで 1 回開いてからでないと打てないのは遠い。
+ * 重要度・品詞などの条件は今までどおり「絞り込み・並び替え」に畳む。
+ *
  * 検索ボックスは 1 文字ごとに画面全体を作り直すとフォーカスが飛ぶので、
  * URL は replaceQuery で静かに書き換え、リスト部分だけ差し替えている。
  * ===================================================================== */
@@ -99,7 +103,7 @@
 
     function drawFilters() {
       U.clear(filterWrap);
-      filterWrap.appendChild(C.filterBar(state, onChange, {}));
+      filterWrap.appendChild(C.filterBar(state, onChange, { searchOutside: true }));
     }
 
     /**
@@ -124,7 +128,8 @@
         el('a', { class: 'view-lead-help', href: '#/help', text: '使い方をみる →' })
       ]),
       // 行頭の色帯とバッジの S/A/B が何を指すかを、一覧の上で説明しておく
-      C.levelLegend({ links: true }),
+      // （一度閉じたら次からは 1 行に畳む）
+      C.foldOnce('legendClosedWords', '重要度 S・A・B の意味', C.levelLegend({ links: true })),
       filterWrap,
       countEl,
       deckLinks,

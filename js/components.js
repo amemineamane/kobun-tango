@@ -5,6 +5,7 @@
  *   C.wordChip(word)       関連語カードなどの小さい単語チップ
  *   C.levelBadge(word)     S / A / B のバッジ（記号＋ラベル）
  *   C.levelLegend(opts)    重要度の意味を説明する凡例
+ *   C.foldOnce(key, label, node)  一度閉じたら次からは畳んで出す説明（凡例用）
  *   C.deckLabel(query)     クエリを 1 行の日本語にする
  *   C.examBadge(exam)      出題バッジ（2025 共通テスト）／C.examBadges(list)
  *   C.statusBadge(id)      学習状態のバッジ
@@ -12,6 +13,7 @@
  *   C.tokenPopup(token)    品詞分解のポップアップを出す
  *                          （助動詞・助詞・敬語なら文法ページへのリンクも添える）
  *   C.usageFor(wordId)     その語の用例（品詞分解のある段落）を 1 つ返す
+ *   C.usageOf(hit, wordId) 段落 1 つぶんの用例（usageFor と単語詳細で共通）
  *   C.filterBar(spec)      一覧・学習・クイズで共通のフィルタ UI
  *   C.applyFilters(words, query)  フィルタ条件で単語を絞る（共通ロジック）
  *   C.deckSource(query)    デッキの母集団を決める（?passage= があれば文章の語）
@@ -72,6 +74,29 @@
         : el('span', { class: 'level-legend-item' }, body));
     });
     return wrap;
+  };
+
+  /**
+   * 何度も開く画面に毎回出る説明（凡例）を <details> で包む。
+   * 初めての人には開いて見せ、一度閉じたら prefs に覚えて次からは 1 行に畳む。
+   * 畳んだあとに開き直しても「もう知っている人が確かめただけ」なので記録は戻さない。
+   * @param prefKey prefs のキー（'legendClosed:words' など）
+   * @param label   何の凡例か（「重要度 S・A・B の意味」）
+   */
+  C.foldOnce = function (prefKey, label, node) {
+    var text = el('span');
+    var details = el('details', { class: 'fold-once' }, [
+      el('summary', {}, [text]),
+      node
+    ]);
+    function paint() { text.textContent = (details.open ? '凡例を閉じる' : '凡例を見る') + '（' + label + '）'; }
+    details.open = !K.store.getPref(prefKey, false);
+    paint();
+    details.addEventListener('toggle', function () {
+      paint();
+      if (!details.open) K.store.setPref(prefKey, true);
+    });
+    return details;
   };
 
   C.posBadge = function (word) {
@@ -467,13 +492,41 @@
     var paint = paintVocab(entries, text);
     var at = 0;
 
+    /* 語は 1 つずつ button なので、ブラウザの禁則処理（行頭に「。」を置かない）が
+       語と句読点のあいだでは働かず、「。」だけが次の行に落ちることがある。
+       そこで「始め括弧＋語＋句読点・閉じ括弧」を改行しない .pv-nb に入れる。
+       button そのものは今までどおりなので、タップも下線も変わらない。 */
+    var lastNode = null;    // 直前に置いた語（または、それを包んだ .pv-nb）
+    var opener = '';        // 次の語にくっつける始め括弧
+    function keepWithPrev(s) {
+      if (!lastNode) { wrap.appendChild(document.createTextNode(s)); return; }
+      if (!lastNode.classList.contains('pv-nb')) {
+        var nb = el('span', { class: 'pv-nb' });
+        wrap.replaceChild(nb, lastNode);
+        nb.appendChild(lastNode);
+        lastNode = nb;
+      }
+      lastNode.appendChild(document.createTextNode(s));
+    }
+    function flushOpener() {
+      if (opener) wrap.appendChild(document.createTextNode(opener));
+      opener = '';
+    }
+
     (tokens || []).forEach(function (t) {
       var s = (t && t.s) || '';
       var start = at;
       at += s.length;
       if (!s) return;
       // 句読点・鉤括弧はタップさせない（素の文字として置く）
-      if (t.p === '記号') { wrap.appendChild(document.createTextNode(s)); return; }
+      if (t.p === '記号') {
+        if (/^[。、」』）・]+$/.test(s)) { flushOpener(); keepWithPrev(s); return; }
+        if (/^[「『（]+$/.test(s)) { opener += s; return; }
+        flushOpener();
+        wrap.appendChild(document.createTextNode(s));
+        lastNode = null;
+        return;
+      }
 
       // この語にかかっている vocab（語の先頭の文字で代表させる）
       var hit = paint[start] || null;
@@ -508,8 +561,11 @@
           if (K.analytics) K.analytics.event('token_tap', { passage_id: opts.passageId || '' });
         }
       });
-      wrap.appendChild(btn);
+      lastNode = opener ? el('span', { class: 'pv-nb' }, [opener, btn]) : btn;
+      opener = '';
+      wrap.appendChild(lastNode);
     });
+    flushOpener();
     return wrap;
   };
 
@@ -532,7 +588,10 @@
     for (i = idx; i < list.length; i++) {
       if (/。/.test((list[i] && list[i].s) || '')) { to = i; break; }
     }
-    if (from > idx) from = idx;
+    // 「……。」と閉じたところで切れたら、」は前の文のもの。次の文の頭に残さない
+    function isClose(t) { return /^[」』）]+$/.test((t && t.s) || ''); }
+    while (from < idx && isClose(list[from])) from++;
+    while (to + 1 < list.length && isClose(list[to + 1])) to++;
     return list.slice(from, to + 1);
   }
 
@@ -546,28 +605,30 @@
    * @returns {{label, line, translation, passage, sentence}|null}
    */
   C.usageFor = function (wordId, opts) {
-    opts = opts || {};
     var hits = K.index.paragraphsOfWord(wordId);
-    if (hits.length) {
-      var h = hits[0];
-      var wk = K.index.getWork(h.passage.workId);
-      var toks = h.tokens;
-      var oneSentence = false;
-      if (opts.sentence) {
-        var cut = sentenceTokensOf(h.tokens, Number(wordId));
-        if (cut && cut.length) { toks = cut; oneSentence = true; }
-      }
-      return {
-        label: (wk ? wk.title : '') + '「' + h.passage.title + '」',
-        line: C.passageTokenLine(
-          K.index.entriesOfPassage(h.passage.id), toks,
-          { highlightWordId: wordId, passageId: h.passage.id }),
-        translation: oneSentence ? '' : h.translation,
-        passage: h.passage,
-        sentence: oneSentence
-      };
+    return hits.length ? C.usageOf(hits[0], wordId, opts) : null;
+  };
+
+  /** K.index.paragraphsOfWord の 1 件を用例の形にする（単語詳細は全件これで描く） */
+  C.usageOf = function (h, wordId, opts) {
+    opts = opts || {};
+    var wk = K.index.getWork(h.passage.workId);
+    var toks = h.tokens;
+    var oneSentence = false;
+    if (opts.sentence) {
+      var cut = sentenceTokensOf(h.tokens, Number(wordId));
+      // 段落がまるごと 1 文なら「段落」のまま扱う（訳もそのまま対応するので出せる）
+      if (cut && cut.length && cut.length < h.tokens.length) { toks = cut; oneSentence = true; }
     }
-    return null;
+    return {
+      label: (wk ? wk.title : '') + '「' + h.passage.title + '」',
+      line: C.passageTokenLine(
+        K.index.entriesOfPassage(h.passage.id), toks,
+        { highlightWordId: wordId, passageId: h.passage.id }),
+      translation: oneSentence ? '' : h.translation,
+      passage: h.passage,
+      sentence: oneSentence
+    };
   };
 
   /* ---------------------------------------------------------------
@@ -650,7 +711,8 @@
     var wrap = el('span', { class: 'filter-chips' });
     function chip(t) { wrap.appendChild(el('span', { class: 'filter-chip', text: t })); }
 
-    if (q.q) chip('検索：' + q.q);
+    // 検索欄が外に出ている画面（単語一覧）では、欄を見れば分かるので繰り返さない
+    if (q.q && !opts.searchOutside) chip('検索：' + q.q);
     if (q.level) {
       var lv = K.index.getLevel(q.level);
       chip('重要度 ' + q.level + (lv ? ' ' + lv.label : ''));
@@ -730,7 +792,9 @@
    * フィルタ UI をつくる。
    * @param query   現在のクエリ
    * @param onChange function(patch) — 変わった項目だけ渡す
-   * @param opts    { showSearch, showSort, showStatus }
+   * @param opts    { showSearch, showSort, showStatus,
+   *                  searchOutside: true なら検索欄だけ畳まずパネルの上に出す,
+   *                  extra: パネルの中に足す要素の配列（学習画面のシャッフルなど） }
    */
   C.filterBar = function (query, onChange, opts) {
     opts = opts || {};
@@ -753,6 +817,7 @@
     }
 
     var fields = [];
+    var searchField = null;
 
     if (opts.showSearch !== false) {
       var input = el('input', {
@@ -768,10 +833,11 @@
         clearTimeout(timer);
         timer = setTimeout(function () { onChange({ q: input.value }, true); }, 200);
       });
-      fields.push(el('label', { class: 'field field-search', for: 'f-q' }, [
+      searchField = el('label', { class: 'field field-search', for: 'f-q' }, [
         el('span', { class: 'field-label', text: '検索' }),
         input
-      ]));
+      ]);
+      if (!opts.searchOutside) fields.push(searchField);
     }
 
     // 重要度は記号だけだと意味が分からないので、ラベルと語数まで出す
@@ -821,6 +887,8 @@
       ], q.sort || 'kana'));
     }
 
+    (opts.extra || []).forEach(function (node) { fields.push(node); });
+
     var hasFilter = FILTER_KEYS.some(function (k) { return q[k]; });
     fields.push(el('button', {
       type: 'button',
@@ -846,6 +914,9 @@
     var kind = opts.showSort === false ? 'deck' : 'list';
     panel.open = filterPanelOpen(kind);
     panel.addEventListener('toggle', function () { filterOpenState[kind] = panel.open; });
+    if (searchField && opts.searchOutside) {
+      return el('div', { class: 'filter-with-search' }, [searchField, panel]);
+    }
     return panel;
   };
 

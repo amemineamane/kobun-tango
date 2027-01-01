@@ -9,6 +9,8 @@
  * 1 本にまとめたもので、旧 URL は router.js が #/textbook に転送する。
  *   作品名をタップ → 作品ページ（#/work/:workId、js/view-works.js）
  *   文章名をタップ → 本文ページ（#/passage/:id、このファイルの下半分）
+ * 文章はこれからも増えるので、1 編は 1 行だけの **目次** にしてある
+ * （冒頭の抜粋などは本文ページに任せる）。上に検索欄・学年・作品へのジャンプを置く。
  *
  * 文章詳細でできること:
  *   ・原文と現代語訳を段落ごとに対応させて読む（上下／横並び、訳の表示切替）
@@ -47,52 +49,70 @@
     });
   }
 
-  /** 作品の出題バッジの列（work.exam が無ければ null） */
-  function examBadgeRow(work) {
-    var badges = C.examBadges(K.index.examsOfWork(work.id));
-    if (!badges.length) return null;
-    return el('p', { class: 'textbook-work-exam' }, badges);
+  /** 作者名は目次では短く。「未詳（〜とする説がある）」の括弧は作品ページで読める */
+  function shortAuthor(work) {
+    return String(work.author || '').replace(/（.*$/, '');
   }
 
-  /** summary の 1 文目だけを取る（一覧を 1 行に収めるため） */
-  function firstSentence(text) {
-    var s = String(text || '');
-    var i = s.indexOf('。');
-    if (i >= 0) s = s.slice(0, i + 1);
-    return s.length > 80 ? s.slice(0, 80) + '…' : s;
-  }
-
-  /** 文章カード 1 枚（教科書一覧と作品ページで同じ見た目にする） */
-  function passageCard(p) {
+  /** 目次の 1 行。行全体が本文ページへのリンク
+   *  @param recentId 最後に読んだ文章の id（その行に「続きから」の印を付ける） */
+  function passageRow(p, recentId) {
     var sum = progressOf(p);
-    var lead = p.paragraphs.length ? p.paragraphs[0].text : '';
-    return el('a', { class: 'passage-card', href: '#/passage/' + p.id }, [
-      el('div', { class: 'passage-card-head' },
-        [el('span', { class: 'passage-card-title', text: p.title })].concat(gradeBadges(p))),
-      p.section ? el('p', { class: 'passage-card-section muted', text: p.section }) : null,
-      el('p', { class: 'passage-card-lead', text: lead.slice(0, 40) + (lead.length > 40 ? '…' : '') }),
-      el('p', { class: 'passage-card-stats' }, [
-        el('span', { class: 'badge count', text: '段落 ' + p.paragraphs.length }),
-        el('span', { class: 'badge count', text: '語 ' + sum.total }),
-        el('span', {
-          class: 'badge count' + (sum.total && sum.known === sum.total ? ' count-done' : ''),
-          text: '覚えた ' + sum.known + ' / ' + sum.total
-        })
-      ])
+    var done = sum.total > 0 && sum.known === sum.total;
+    var badges = p.exam ? [C.examBadge(p.exam)] : gradeBadges(p);
+    return el('a', { class: 'passage-row', href: '#/passage/' + p.id }, [
+      el('span', { class: 'passage-row-main' }, [
+        el('span', { class: 'passage-row-title', text: p.title }),
+        p.section && p.section !== p.title
+          ? el('span', { class: 'passage-row-section muted', text: p.section }) : null
+      ].concat(badges).concat([
+        p.id === recentId ? el('span', { class: 'badge passage-row-recent', text: '続きから' }) : null
+      ])),
+      done
+        ? el('span', { class: 'badge count count-done', title: 'この文章の単語 ' + sum.total + ' 語をすべて覚えました', text: '単語ずみ' })
+        : el('span', { class: 'passage-row-progress', title: 'この文章の単語 ' + sum.total + ' 語のうち、覚えた語 ' + sum.known }, [
+          el('span', { class: 'passage-row-num' }, [
+            el('span', { class: 'sr-only', text: '覚えた語 ' }),
+            sum.known + '/' + sum.total
+          ]),
+          el('span', { class: 'progress', 'aria-hidden': 'true' }, [
+            el('span', { class: 'progress-fill', style: { width: (sum.total ? sum.known / sum.total * 100 : 0) + '%' } })
+          ])
+        ])
     ]);
+  }
+
+  /* --- 教科書の検索 ------------------------------------------------- *
+   * 文章の題名・段・作品名・作者名への部分一致。空白で区切ると「どれも含む」。
+   * 単語の検索と同じ正規化（U.normalizeKana）を両側に掛けるので、
+   * ひらがな／カタカナ・全角／半角・濁点の有無は区別しない。
+   * 記号だけの入力は正規化すると空になるので、条件なしと同じに扱う。
+   * ---------------------------------------------------------------- */
+  function normText(v) {
+    // NFKC は半角カナ・全角数字のため（normalizeKana は濁点・カタカナ・記号を見る）
+    return U.normalizeKana(String(v || '').normalize('NFKC'));
+  }
+  function searchTerms(q) {
+    return String(q || '').split(/[\s　]+/).map(normText).filter(Boolean);
+  }
+  function matchText(terms, fields) {
+    if (!terms.length) return true;
+    var hay = fields.map(normText).join('|').toLowerCase();
+    return terms.every(function (t) { return hay.indexOf(t.toLowerCase()) >= 0; });
   }
 
   /* ---------------------------------------------------------------
    * 教科書（#/textbook）
-   * 作品ごとに文章（教材）をまとめて並べる。作品の見出しは作品ページへの
-   * リンクを兼ねるので、「作品から入る」「文章から入る」が 1 画面で済む。
+   * 作品ごとに文章（教材）をまとめて並べる目次。作品は <details> で畳めて、
+   * 見出しの「作品ページ →」から作品ページへ、文章の行から本文へ進む。
    * 文章がまだ無い作品（作品タグだけの作品）も、収録語の数を添えて出す。
    *
    * 一覧は 2 つのセクションに分かれる。
    *   1. 教科書の定番教材 … data/works.js の順（＝教科書での定番順）
    *   2. 共通テスト・センター試験の出典作品 … work.exam を持つ作品を
    *      **出題年の新しい順**（K.index.examWorks）に並べる。
-   *      本文のある作品は文章カード、本文が未収録の作品は畳んだ 1 行で出す。
+   *      本文のある作品は文章の行、本文が未収録の作品は作品ページへの 1 行で出す。
+   * 絞り込みは ?q=（検索）と ?grade=（学年）。どちらも URL に持つ。
    * 同じ作品が両方に出ることがある（源氏物語は桐壺＝定番教材、
    * 若菜下＝2025 年共通テストの出典）。文章ごとに置き場所を決めている。
    * ------------------------------------------------------------- */
@@ -100,37 +120,82 @@
     var state = Object.assign({}, query);
     var EXAM = K.index.EXAM_GRADE;
 
-    var section = el('section', { class: 'view view-textbook' }, [
-      el('h1', { class: 'view-title', text: '教科書' }),
-      el('p', { class: 'view-lead', text: '教科書に定番として載る古典教材と、大学入学共通テスト・センター試験で出典になった作品を、作品ごとにまとめました。文章を選ぶと原文と現代語訳が読め、「その文章に出てくる単語だけ」で学習・クイズができます。作品名からは、その作品の書誌や収録語をまとめた作品ページへ進めます。' })
-    ]);
+    var recent = K.store.getRecent('passage');
+    var recentPassage = recent ? K.index.getPassage(recent.id) : null;
+    var recentWork = recentPassage ? K.index.getWork(recentPassage.workId) : null;
+    var recentId = recentPassage ? recentPassage.id : '';
 
     var listWrap = el('div');
-    var filterWrap = el('div', { class: 'filter-bar' });
+    var toolWrap = el('div', { class: 'textbook-tools' });
+    var countEl = el('p', { class: 'result-count', role: 'status' });
+    var jumpSelect = null;
 
-    function drawFilters() {
-      U.clear(filterWrap);
-      var sel = el('select', {
-        id: 'f-grade',
-        onChange: function () { K.router.setQuery({ grade: sel.value }); }
+    /** 条件を変える。検索の入力中はフォーカスが飛ばないよう、URL を静かに
+     *  書き換えてリスト部分だけを差し替える（単語一覧と同じやり方）。 */
+    function onSearch(value) {
+      state.q = value;
+      K.router.replaceQuery({ q: value });
+      drawList();
+    }
+
+    function drawTools() {
+      var input = el('input', {
+        type: 'search', id: 'f-tq', value: state.q || '',
+        placeholder: '題名・作品名・作者・段（例：若紫、第一段）',
+        autocomplete: 'off', enterkeyhint: 'search'
       });
-      [{ value: '', label: 'すべて' }].concat(K.index.grades.map(function (g) {
-        return { value: g, label: g };
-      })).forEach(function (o) {
-        var op = el('option', { value: o.value, text: o.label });
-        if (o.value === (state.grade || '')) op.selected = true;
-        sel.appendChild(op);
+      var timer = null;
+      input.addEventListener('input', function () {
+        clearTimeout(timer);
+        timer = setTimeout(function () {
+          // 待っているあいだに別の画面へ移っていたら、その画面の URL を汚さない
+          if (document.body.contains(input)) onSearch(input.value);
+        }, 200);
       });
-      filterWrap.appendChild(el('label', { class: 'field', for: 'f-grade' }, [
-        el('span', { class: 'field-label', text: '学年の目安' }),
-        sel
+      toolWrap.appendChild(el('label', { class: 'field field-search', for: 'f-tq' }, [
+        el('span', { class: 'field-label', text: '文章をさがす' }),
+        input
       ]));
-      if (state.grade) {
-        filterWrap.appendChild(el('button', {
-          type: 'button', class: 'btn btn-ghost btn-clear', text: '条件をクリア',
-          onClick: function () { K.router.setQuery({ grade: '' }); }
-        }));
+
+      /* 学年。ホームの「さがす」と同じ形・同じ言い方のチップにする */
+      function gradeChip(value, label, count) {
+        var on = (state.grade || '') === value;
+        return el('button', {
+          type: 'button', class: 'find-chip' + (on ? ' is-on' : ''), 'aria-pressed': on ? 'true' : 'false',
+          onClick: function () { K.router.setQuery({ grade: value }); }
+        }, [el('span', { text: label }), el('span', { class: 'find-chip-count muted', text: String(count) })]);
       }
+      toolWrap.appendChild(el('div', { class: 'find-chips', role: 'group', 'aria-label': '学年の目安' },
+        [gradeChip('', 'すべて', K.index.passages.length)].concat(K.index.grades.map(function (g) {
+          return gradeChip(g, g === EXAM ? '入試の出典' : g,
+            K.index.passages.filter(function (p) { return (p.grade || []).indexOf(g) >= 0; }).length);
+        }))));
+
+      /* 作品へのジャンプ。選択肢は drawList が「いま出ている作品」で埋める */
+      jumpSelect = el('select', {
+        id: 'f-jump', 'aria-label': '作品へ移動',
+        onChange: function () {
+          var target = document.getElementById(jumpSelect.value);
+          jumpSelect.value = '';           // 同じ作品をもう一度選べるように戻しておく
+          if (!target) return;
+          if (target.tagName === 'DETAILS') target.open = true;
+          target.scrollIntoView({ block: 'start' });
+        }
+      });
+      toolWrap.appendChild(el('div', { class: 'textbook-jump' }, [jumpSelect]));
+    }
+
+    /** groups: [{ label, items: [{ id, title }] }] */
+    function drawJump(groups) {
+      U.clear(jumpSelect);
+      jumpSelect.appendChild(el('option', { value: '', text: '作品へ移動…' }));
+      groups.forEach(function (g) {
+        if (!g.items.length) return;
+        jumpSelect.appendChild(el('optgroup', { label: g.label }, g.items.map(function (it) {
+          return el('option', { value: it.id, text: it.title });
+        })));
+      });
+      jumpSelect.disabled = !groups.some(function (g) { return g.items.length; });
     }
 
     /** いま効いている学年フィルタに合う文章か */
@@ -139,68 +204,48 @@
       return (p.grade || []).indexOf(state.grade) >= 0;
     }
 
-    /** 作品 1 件のカード（見出し＋文章カード、または「文章はまだありません」） */
+    /** 作品 1 件（畳める見出し＋文章の行、または「文章はまだありません」） */
     function workCard(work, list, opts) {
-      opts = opts || {};
       var words = K.index.wordsByWork.get(work.id) || [];
-      var meta = [work.author, work.era, work.genre].filter(Boolean).join('　/　');
-
-      var head = el('div', { class: 'textbook-work-head' }, [
-        // 「作品ページ →」をリンクの外に置くと、矢印つきで押せそうに見えるのに
-        // 押しても何も起きない飾りになってしまう。作品名と同じ 1 本のリンクに
-        // 入れておけば、どちらを押しても作品ページへ行ける（タップ領域も広がる）。
-        el('h2', { class: 'card-title textbook-work-title' }, [
-          el('a', { class: 'textbook-work-link', href: '#/work/' + work.id }, [
-            el('span', { class: 'textbook-work-name', text: work.title }),
-            el('span', { class: 'textbook-work-go muted small', text: '作品ページ →' })
-          ])
+      var body = list.length
+        ? el('div', { class: 'passage-rows' }, list.map(function (p) { return passageRow(p, recentId); }))
+        : el('p', { class: 'textbook-empty muted', text: '文章はまだありません／収録語 ' + words.length + ' 語' });
+      return el('details', { class: 'card textbook-work', id: opts.id, open: true }, [
+        el('summary', { class: 'textbook-work-head' }, [
+          el('span', { class: 'textbook-work-name', text: work.title }),
+          el('span', { class: 'textbook-work-meta muted', text: [shortAuthor(work), work.genre].filter(Boolean).join('・') }),
+          el('span', { class: 'textbook-work-count muted', text: list.length ? list.length + ' 編' : '' }),
+          // summary の中のリンクは、押しても開閉せずリンクとして動く
+          el('a', { class: 'textbook-work-go', href: '#/work/' + work.id, 'aria-label': '『' + work.title + '』の作品ページ', text: '作品ページ →' })
         ]),
-        opts.exam ? examBadgeRow(work) : null,
-        meta ? el('p', { class: 'textbook-work-meta muted small', text: meta }) : null,
-        el('p', { class: 'textbook-work-stats' }, [
-          el('span', { class: 'badge count', text: list.length ? '文章 ' + list.length : '文章 なし' }),
-          el('span', { class: 'badge count', text: '収録語 ' + words.length })
-        ])
+        body
       ]);
-
-      var body;
-      if (list.length) {
-        body = el('div', { class: 'passage-grid' });
-        list.forEach(function (p) { body.appendChild(passageCard(p)); });
-      } else {
-        body = el('p', { class: 'textbook-empty muted' }, [
-          (opts.exam ? '本文は未収録（作品の解説のみ）' : '文章はまだありません')
-            + '／収録語 ' + words.length + ' 語　',
-          el('a', { href: '#/work/' + work.id, text: '作品ページで見る →' })
-        ]);
-      }
-
-      return el('div', { class: 'card textbook-work' }, [head, body]);
     }
 
-    /** 本文が未収録の出典作品。一覧が長くなりすぎないよう 1 行に畳む */
-    function examBriefRow(work) {
-      var words = K.index.wordsByWork.get(work.id) || [];
-      var meta = [work.author, work.era, work.genre].filter(Boolean).join('　/　');
-      return el('div', { class: 'textbook-brief' }, [
-        el('p', { class: 'textbook-brief-head' }, [
-          el('a', { class: 'textbook-brief-title', href: '#/work/' + work.id, text: work.title })
-        ].concat(C.examBadges(K.index.examsOfWork(work.id)))),
-        meta ? el('p', { class: 'textbook-brief-meta muted small', text: meta }) : null,
-        el('p', { class: 'textbook-brief-summary', text: firstSentence(work.summary) }),
-        el('p', { class: 'textbook-brief-foot' }, [
-          el('span', {
-            class: 'muted small',
-            text: '本文は未収録（作品の解説のみ）' + (words.length ? '／収録語 ' + words.length + ' 語' : '')
-          }),
-          el('a', { class: 'small', href: '#/work/' + work.id, text: '作品ページ →' })
-        ])
+    /** 本文が未収録の出典作品。文章の行と同じ高さの 1 行で、作品ページへ送る */
+    function examBriefRow(work, id) {
+      return el('a', { class: 'passage-row textbook-brief', id: id, href: '#/work/' + work.id }, [
+        el('span', { class: 'passage-row-main' }, [
+          el('span', { class: 'passage-row-title', text: work.title })
+        ].concat(C.examBadges(K.index.examsOfWork(work.id))).concat([
+          el('span', { class: 'textbook-brief-note muted', text: [shortAuthor(work), work.genre].filter(Boolean).join('・') + '　本文は未収録（作品の解説のみ）' })
+        ])),
+        el('span', { class: 'textbook-brief-go', 'aria-hidden': 'true', text: '→' })
       ]);
     }
 
     function drawList() {
       U.clear(listWrap);
-      var shown = 0;
+      U.clear(countEl);
+      var terms = searchTerms(state.q);
+      var shown = 0;      // 出した文章の数
+      var briefs = 0;     // 出した「本文は未収録」の作品の数
+      var jumpClassic = [], jumpExam = [];
+
+      function matchPassage(p, work) {
+        return matchGrade(p) && matchText(terms, [p.title, p.section, work.title, work.author]);
+      }
+      function matchWork(work) { return matchText(terms, [work.title, work.author]); }
 
       /* --- 1. 教科書の定番教材 ------------------------------------
        * 入試の出典として入れた文章（grade が '入試'）は下のセクションに回す。
@@ -208,72 +253,97 @@
        * （下のセクションに必ず出るので、二重に並べない）。
        * ---------------------------------------------------------- */
       var classicWrap = el('div');
-      var classicCount = 0;
       K.index.works.forEach(function (work) {
-        var all = K.index.passagesOfWork(work.id).filter(function (p) {
-          return !K.index.isExamPassage(p);
-        });
-        var list = all.filter(matchGrade);
-        var isExamWork = K.index.examsOfWork(work.id).length > 0;
-        if (!list.length && (state.grade || isExamWork)) return;
-        classicCount += list.length;
-        classicWrap.appendChild(workCard(work, list));
+        var all = K.index.passagesOfWork(work.id).filter(function (p) { return !K.index.isExamPassage(p); });
+        var list = all.filter(function (p) { return matchPassage(p, work); });
+        if (!list.length) {
+          // 文章がある作品なのに 1 編も合わない＝条件から外れた作品
+          if (all.length || state.grade || K.index.examsOfWork(work.id).length || !matchWork(work)) return;
+        }
+        shown += list.length;
+        var id = 'tb-classic-' + work.id;
+        jumpClassic.push({ id: id, title: work.title });
+        classicWrap.appendChild(workCard(work, list, { id: id }));
       });
-
       if (classicWrap.childNodes.length) {
         listWrap.appendChild(el('div', { class: 'textbook-section-head' }, [
           el('h2', { class: 'textbook-section-title', text: '教科書の定番教材' }),
-          el('p', { class: 'muted small', text: '中学・高校の教科書に繰り返し採られる教材です。学年の目安は編集部の判断によるものなので、目安として使ってください。' })
+          el('p', { class: 'muted small', text: '中学・高校の教科書に繰り返し採られる教材です。学年は目安です。' })
         ]));
         listWrap.appendChild(classicWrap);
-        shown += classicCount;
       }
 
       /* --- 2. 共通テスト・センター試験の出典作品 -------------------
        * K.index.examWorks（出題年の新しい順）をそのまま並べる。
-       * 本文のある作品は文章カード、未収録の作品は畳んだ 1 行。
        * 学年フィルタで「入試」以外を選んでいるときは、このセクションごと出さない。
        * ---------------------------------------------------------- */
       var examWrap = el('div');
-      var examCount = 0;
       var showBrief = !state.grade || state.grade === EXAM;
       K.index.examWorks.forEach(function (work) {
         var all = K.index.passagesOfWork(work.id).filter(K.index.isExamPassage);
-        var list = all.filter(matchGrade);
+        var list = all.filter(function (p) { return matchPassage(p, work); });
+        var id = 'tb-exam-' + work.id;
         if (list.length) {
-          examCount += list.length;
-          examWrap.appendChild(workCard(work, list, { exam: true }));
-        } else if (showBrief) {
-          examCount += 1;
-          examWrap.appendChild(examBriefRow(work));
-        }
+          shown += list.length;
+          examWrap.appendChild(workCard(work, list, { id: id }));
+        } else if (!all.length && showBrief && matchWork(work)) {
+          briefs += 1;
+          examWrap.appendChild(examBriefRow(work, id));
+        } else return;
+        jumpExam.push({ id: id, title: work.title });
       });
-
       if (examWrap.childNodes.length) {
         var withText = K.index.passages.filter(K.index.isExamPassage).length;
         listWrap.appendChild(el('div', { class: 'textbook-section-head is-exam' }, [
-          el('h2', { class: 'textbook-section-title', text: '共通テスト・センター試験の出典作品' }),
-          el('p', { class: 'small', text: '共通テストは、教科書に載っていない作品から出題されます。だからこそ、初見の文章を単語と文法だけで読む練習が要ります。' }),
-          el('p', { class: 'small', text: '2016 年度以降の出典 ' + K.index.examWorks.length + ' 作品を、出題年の新しい順に並べました。本文のある ' + withText + ' 編は原文・現代語訳・品詞分解で読め、その文章に出てくる単語だけで学習できます。' }),
-          el('p', { class: 'muted small', text: '収めたのは原文と、このアプリのために書き下ろした現代語訳だけです（試験の設問・注・リード文は載せていません）。本文が未収録の作品も、作者・時代・ジャンルと出題された場面が作品ページで読めます。' })
+          el('h2', { class: 'textbook-section-title', text: '入試の出典作品' }),
+          el('p', { class: 'small', text: '共通テスト・センター試験（2016 年度以降）の出典 ' + K.index.examWorks.length + ' 作品を、出題年の新しい順に並べました。本文が読めるのは ' + withText + ' 編です。' }),
+          el('details', { class: 'textbook-about small' }, [
+            el('summary', { text: 'このセクションについて' }),
+            el('p', { text: '共通テストは、教科書に載っていない作品から出題されます。だからこそ、初見の文章を単語と文法だけで読む練習が要ります。' }),
+            el('p', { text: '収めたのは原文と、このアプリのために書き下ろした現代語訳だけです（試験の設問・注・リード文は載せていません）。本文が未収録の作品も、作者・時代・ジャンルと出題された場面が作品ページで読めます。' })
+          ])
         ]));
         listWrap.appendChild(examWrap);
-        shown += examCount;
       }
 
-      if (shown === 0) {
+      drawJump([
+        { label: '教科書の定番教材', items: jumpClassic },
+        { label: '入試の出典作品', items: jumpExam }
+      ]);
+
+      if (!listWrap.childNodes.length) {
         listWrap.appendChild(el('div', { class: 'notice' }, [
-          el('p', { text: '条件に合う文章がありません。' })
+          el('p', { text: '条件に合う文章がありません。' }),
+          el('p', { class: 'muted', text: '題名・作品名・作者名・段（第一段、若紫 など）でさがせます。漢字の題名は漢字で入れてください。' }),
+          el('p', {}, [
+            el('button', {
+              type: 'button', class: 'btn', text: '条件をクリア',
+              onClick: function () { K.router.setQuery({ q: '', grade: '' }); }
+            })
+          ])
         ]));
+      } else if (terms.length) {
+        countEl.appendChild(el('span', { class: 'count-main', text: shown + ' 編' }));
+        countEl.appendChild(el('span', {
+          class: 'count-sub muted',
+          text: '「' + String(state.q).trim() + '」に合う文章' + (briefs ? '（ほかに本文が未収録の作品 ' + briefs + ' 件）' : '')
+        }));
       }
+      countEl.hidden = !countEl.childNodes.length;
     }
 
-    section.appendChild(filterWrap);
-    section.appendChild(listWrap);
-    container.appendChild(section);
-
-    drawFilters();
+    drawTools();
     drawList();
+    container.appendChild(el('section', { class: 'view view-textbook' }, [
+      el('h1', { class: 'view-title', text: '教科書' }),
+      recentPassage ? el('a', { class: 'home-row textbook-continue', href: '#/passage/' + recentPassage.id }, [
+        el('span', { class: 'home-row-kind muted', text: '続きから読む' }),
+        el('span', { class: 'home-row-title', text: '「' + recentPassage.title + '」' + (recentWork ? recentWork.title : '') })
+      ]) : el('p', { class: 'view-lead', text: '文章を選ぶと、原文と現代語訳が読めます。その文章に出てくる単語だけで、学習やクイズもできます。' }),
+      toolWrap,
+      countEl,
+      listWrap
+    ]));
   }
 
   /* ---------------------------------------------------------------
@@ -428,7 +498,7 @@
 
     bodyWrap.appendChild(el('h2', { class: 'card-title', text: '原文と現代語訳' }));
     bodyWrap.appendChild(controls);
-    bodyWrap.appendChild(legend);
+    bodyWrap.appendChild(C.foldOnce('legendClosedPassage', '下線とタップの意味', legend));
     bodyWrap.appendChild(paras);
     if (passage.note) {
       bodyWrap.appendChild(el('p', {

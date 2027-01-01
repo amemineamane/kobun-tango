@@ -108,6 +108,10 @@
     });
   }
 
+  /* 「詳しい設定」の開閉。値を変えるたびに画面ごと描き直すので、
+     ここに持っておかないと 1 つ変えただけで閉じてしまう。 */
+  var advancedOpen = false;
+
   function render(params, query, container) {
     var state = Object.assign({ sort: 'kana' }, query);
     var mode = state.mode === 'm2w' ? 'm2w' : 'w2m';
@@ -137,6 +141,26 @@
       filterWrap.appendChild(C.filterBar(state, onChange, { showSort: false }));
     }
 
+    /* 「問う語義」「出題の順」は既定のままで困らない設定なので畳む。
+       既定と違う値のときは、畳んだ見出しにその値を出して気づけるようにする。 */
+    function advancedSettings(senseField, orderField) {
+      var chips = [];
+      if (sense === 'all' && !state.passage) chips.push('すべての語義から');
+      if (order === 'random') chips.push('出題の順：ランダム');
+      var box = el('details', { class: 'quiz-advanced' }, [
+        el('summary', {}, [
+          el('span', { text: '詳しい設定' }),
+          chips.length ? el('span', { class: 'filter-chips' }, chips.map(function (t) {
+            return el('span', { class: 'filter-chip', text: t });
+          })) : null
+        ]),
+        el('div', { class: 'quiz-advanced-body' }, [senseField, orderField])
+      ]);
+      box.open = advancedOpen;
+      box.addEventListener('toggle', function () { advancedOpen = box.open; });
+      return box;
+    }
+
     function drawSetup() {
       U.clear(setupWrap);
       setupWrap.appendChild(el('div', { class: 'quiz-options' }, [
@@ -162,7 +186,7 @@
             return o;
           }))
         ]),
-        el('label', { class: 'field' }, [
+        advancedSettings(el('label', { class: 'field' }, [
           el('span', { class: 'field-label', text: '問う語義' }),
           el('select', {
             disabled: !!state.passage,
@@ -188,7 +212,7 @@
             if (o[0] === order) opt.selected = true;
             return opt;
           }))
-        ]),
+        ])),
         el('p', { class: 'muted small', text: '出題対象：' + deck.length + ' 語（誤答は同じ品詞の語から選びます）' +
           (state.passage ? '。文章を指定したときは、その文脈での語義を問います。' : '') })
       ]));
