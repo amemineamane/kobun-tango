@@ -32,7 +32,7 @@
 'use strict';
 
 /* tools/bump-version.mjs が書き換える行（形を変えないこと） */
-const CACHE_VERSION = '20270101a';
+const CACHE_VERSION = '20270101b';
 const CACHE_NAME = 'kobun-' + CACHE_VERSION;
 
 /* インストール時に取っておくファイル。
@@ -55,6 +55,7 @@ const PRECACHE = [
      `node tools/sync-tokens.mjs` が index.html と一緒に自動生成する。 */
   /* tokens:begin */
   './data/tokens/genji-kiritsubo.js',
+  './data/tokens/genji-wakamurasaki.js',
   './data/tokens/genji-wakana.js',
   './data/tokens/heike-atsumori.js',
   './data/tokens/heike-gion.js',
@@ -67,6 +68,7 @@ const PRECACHE = [
   './data/tokens/hosomichi-tabidachi.js',
   './data/tokens/ise-akutagawa.js',
   './data/tokens/ise-azuma.js',
+  './data/tokens/ise-azusayumi.js',
   './data/tokens/ise-tsukiya.js',
   './data/tokens/ise-tsutsuizutsu.js',
   './data/tokens/ise-uikoburi.js',
@@ -79,6 +81,7 @@ const PRECACHE = [
   './data/tokens/kokin-sen.js',
   './data/tokens/konjaku-kannon.js',
   './data/tokens/konjaku-oni.js',
+  './data/tokens/makura-arigataki.js',
   './data/tokens/makura-chunagon.js',
   './data/tokens/makura-haru.js',
   './data/tokens/makura-kinohana.js',
@@ -90,6 +93,7 @@ const PRECACHE = [
   './data/tokens/masukagami-saigu.js',
   './data/tokens/murasakinikki-mizutori.js',
   './data/tokens/okagami-kazan.js',
+  './data/tokens/okagami-sanshu.js',
   './data/tokens/okagami-yumi.js',
   './data/tokens/sarashina-genji.js',
   './data/tokens/sarashina-kadode.js',

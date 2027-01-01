@@ -72,6 +72,99 @@
   }
 
   /* ---------------------------------------------------------------
+   * 学習履歴のバックアップ（書き出し／読み込み）
+   * -------------------------------------------------------------
+   * 書き出し … store.exportJSON() をファイルとして保存する。
+   * 読み込み … ファイルを選ぶ → 件数を見せて確認 → store.importJSON() で置き換える。
+   *            いまの履歴は消えるので、リセットと同じく 2 段階にしてある。
+   * ファイルの中身はこの端末の中だけで扱い、どこにも送らない。
+   * ------------------------------------------------------------- */
+  function backupBlock() {
+    var wrap = el('div', { class: 'danger-zone' });
+    var msg = el('p', { class: 'small', role: 'status', 'aria-live': 'polite' });
+    var confirmWrap = el('div');
+    var pendingText = null;
+
+    function say(text, cls) {
+      msg.className = 'small ' + (cls || 'muted');
+      msg.textContent = text;
+    }
+
+    function exportFile() {
+      try {
+        var d = new Date();
+        function z(n) { return (n < 10 ? '0' : '') + n; }
+        var name = 'kobun-tango-rireki-' + d.getFullYear() + z(d.getMonth() + 1) + z(d.getDate()) + '.json';
+        var blob = new Blob([K.store.exportJSON()], { type: 'application/json' });
+        var url = URL.createObjectURL(blob);
+        var a = el('a', { href: url, download: name });
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+        say('「' + name + '」を書き出しました。ダウンロード先に保存されています。', 'help-done');
+      } catch (e) {
+        say('書き出せませんでした。ブラウザを変えて試してください。', 'danger-text');
+      }
+    }
+
+    function askImport(text) {
+      var count = 0;
+      try {
+        var data = JSON.parse(text);
+        count = data && data.progress && typeof data.progress === 'object' ? Object.keys(data.progress).length : 0;
+      } catch (e) { /* importJSON が同じ理由で断るので、ここでは数えないだけ */ }
+      pendingText = text;
+      U.clear(confirmWrap);
+      var sum = K.store.summary(K.index.words.length);
+      confirmWrap.appendChild(el('p', { class: 'danger-text' }, [
+        el('b', { text: 'いまの履歴を、選んだファイルの内容（' + count + ' 語ぶん）で置き換えますか？' }),
+        ' この端末にいまある記録（覚えた ' + sum.known + ' 語・苦手 ' + sum.weak + ' 語）は消えます。'
+      ]));
+      confirmWrap.appendChild(el('div', { class: 'deck-links' }, [
+        el('button', {
+          type: 'button', class: 'btn btn-danger', text: 'はい、置き換える',
+          onClick: function () {
+            var r = K.store.importJSON(pendingText);
+            pendingText = null;
+            U.clear(confirmWrap);
+            if (r.ok) say(r.count + ' 語ぶんの学習履歴を読み込みました。', 'help-done');
+            else say('読み込めませんでした。' + r.error + ' いまの履歴は変わっていません。', 'danger-text');
+          }
+        }),
+        el('button', {
+          type: 'button', class: 'btn', text: 'やめる',
+          onClick: function () { pendingText = null; U.clear(confirmWrap); say('読み込みをやめました。'); }
+        })
+      ]));
+    }
+
+    var fileInput = el('input', {
+      type: 'file', accept: '.json,application/json', hidden: true,
+      onChange: function (e) {
+        var f = e.target.files && e.target.files[0];
+        e.target.value = '';           // 同じファイルをもう一度選べるようにする
+        if (!f) return;
+        if (f.size > 5 * 1024 * 1024) { say('ファイルが大きすぎます。書き出したファイルを選んでください。', 'danger-text'); return; }
+        var reader = new FileReader();
+        reader.onload = function () { say(''); askImport(String(reader.result || '')); };
+        reader.onerror = function () { say('ファイルを読めませんでした。', 'danger-text'); };
+        reader.readAsText(f);
+      }
+    });
+
+    wrap.appendChild(el('p', { class: 'muted small', text: '学習履歴をファイルに書き出しておくと、機種変更やブラウザのデータ削除のあとでも元に戻せます。別の端末に移すときにも使えます。' }));
+    wrap.appendChild(el('div', { class: 'deck-links' }, [
+      el('button', { type: 'button', class: 'btn', text: '履歴を書き出す', onClick: exportFile }),
+      el('button', { type: 'button', class: 'btn btn-ghost', text: 'ファイルから読み込む', onClick: function () { fileInput.click(); } })
+    ]));
+    wrap.appendChild(fileInput);
+    wrap.appendChild(confirmWrap);
+    wrap.appendChild(msg);
+    return wrap;
+  }
+
+  /* ---------------------------------------------------------------
    * 学習履歴のリセット（2 段階ボタン）
    * ------------------------------------------------------------- */
   function resetBlock() {
@@ -216,7 +309,7 @@
         el('li', {}, ['まず ', el('a', { href: '#/study?level=S', text: 'S 最重要の ' + (idx.getLevel('S') || {}).count + ' 語' }), ' をフラッシュカードで一周する。分からなくても止まらず「まだ」で流す。']),
         el('li', {}, ['一周したら「まだの語だけで復習」。2〜3 周で手ごたえが変わります。']),
         el('li', {}, ['同じ条件のまま ', el('a', { href: '#/quiz?level=S', text: 'クイズ' }), ' で力だめし。間違えた語は自動で「苦手」になります。']),
-        el('li', {}, [el('a', { href: '#/study?status=weak', text: '苦手だけの復習' }), ' を、日をあけて何度か。']),
+        el('li', {}, ['次の日からは、ホームに出る ', el('a', { href: '#/study?status=due', text: '今日の復習' }), ' を先に片づける（苦手の語と、復習の日が来た「覚えた」語が出ます）。']),
         el('li', {}, ['慣れてきたら ', el('a', { href: '#/textbook', text: '教科書の文章' }), ' を 1 編選び、その文章の語だけで学習する。文脈と一緒に覚えるほうが定着します。']),
         el('li', {}, ['A → B と広げる。品詞別（敬語だけ、副詞だけ）でまとめて覚えるのも有効です。'])
       ])
@@ -235,7 +328,16 @@
       el('h3', { class: 'help-h3', text: 'クイズ（4 択）' }),
       el('p', {}, [kbd('1'), ' 〜 ', kbd('4'), ' の数字キーで回答できます。出題形式は「語 → 意味」と「意味 → 語」の 2 つ、問題数は 5 / 10 / 20 / 30 から選べます。']),
       el('p', { text: '誤答の選択肢は同じ品詞の別語から選ばれます（形容詞の問題なら選択肢も形容詞の語義）。文章を指定したときは、同じ文章の他の語から選ばれます。' }),
-      el('p', { text: '正解した語は「覚えた」、間違えた語は「苦手」として自動的に記録されます。終了後に「間違えた語だけ出題」で復習できます。' }),
+      el('p', { text: '正解した語は「覚えた」、間違えた語は「苦手」として自動的に記録されます。ただし苦手の語は、2 回続けて正解するまで苦手のままです（4 択のまぐれ当たりで消えないようにするため）。終了後に「間違えた語だけ出題」で復習できます。' }),
+      el('h3', { class: 'help-h3', text: '今日の復習' }),
+      el('p', {}, [
+        '「覚えた」にした語は、翌日にもう一度出てきます。そこで正解（または「覚えた」）すると、次は 3 日後、7 日後、14 日後、30 日後、60 日後と間隔が延びていきます。間違えたら「苦手」に戻り、最初からやり直しです。'
+      ]),
+      el('p', {}, [
+        '復習の日が来た語と苦手の語は、ホームの「今日のおすすめ」と、フィルタの学習状態「',
+        el('a', { href: '#/study?status=due', text: '今日の復習' }),
+        '」にまとめて出ます。'
+      ]),
       el('p', { class: 'muted small', text: '正誤は色だけでなく ○ と × でも示しています。' })
     ]));
 
@@ -308,7 +410,7 @@
         ' に保存されます（localStorage）。'
       ]),
       el('ul', { class: 'help-list' }, [
-        el('li', { text: '端末やブラウザを変えると引き継がれません（同期はしません）。' }),
+        el('li', { text: '端末やブラウザを変えると自動では引き継がれません（同期はしません）。下の「履歴をバックアップする」でファイルに書き出せば、手で移せます。' }),
         el('li', { text: 'ブラウザの「サイトデータの削除」や、プライベートウィンドウを閉じたときに消えます。' }),
         el('li', {
           text: analyticsServices().length
@@ -319,6 +421,8 @@
       ]),
       el('p', { class: 'muted small', text: '保存キーは単語の id です。同じ仮名の別語（ながむ〔眺む〕/〔詠む〕）が混ざらないようにするためで、単語データを更新しても履歴は残ります。' }),
       analyticsNote(),
+      el('h3', { class: 'help-h3', text: '履歴をバックアップする' }),
+      backupBlock(),
       el('h3', { class: 'help-h3', text: '履歴をリセットする' }),
       resetBlock(),
       el('p', { class: 'muted small' }, [

@@ -119,11 +119,11 @@
   /* ---------------------------------------------------------------
    * 3. おすすめ
    * ---------------------------------------------------------------
-   * 苦手が溜まっていれば「苦手 N 語を復習」を先頭に固定で出す。
+   * 今日の復習（苦手の語＋復習の日が来た「覚えた」語）があれば、先頭に固定で出す。
    * そのうえで、未学習が残っている「文章」「作品」「重要度・品詞」
    * （どれも無ければ最後の手段として五十音行）から、日付をシードにした
    * 決定的な擬似乱数で毎日 2〜3 件を選んで下に添える
-   * （苦手を出しているときは 2 件、苦手ゼロなら 2〜3 件）。
+   * （復習を出しているときは 2 件、復習ゼロなら 2〜3 件）。
    * 同じ日にホームを何度開いても同じおすすめになるが、日が変われば変わる。
    * ------------------------------------------------------------- */
 
@@ -344,15 +344,22 @@
       el('h2', { class: 'card-title', text: '今日のおすすめ' })
     ]);
 
-    if (sum.weak > 0) {
+    /* 今日の復習＝苦手の語 ＋ 復習の日が来た「覚えた」語（store.dueSummary）。
+       「覚えた」にした語は 1 → 3 → 7 → 14 → 30 → 60 日後に戻ってくる。 */
+    var due = K.store.dueSummary();
+    if (due.total > 0) {
+      var detail = [];
+      if (due.weak) detail.push('苦手 ' + due.weak + ' 語');
+      if (due.review) detail.push('覚えた語の確認 ' + due.review + ' 語');
       card.appendChild(el('p', {}, [
-        el('b', { text: '苦手が ' + sum.weak + ' 語' }),
-        ' たまっています。まとめて復習すると定着が早くなります。'
+        el('b', { text: '今日の復習が ' + due.total + ' 語' }),
+        ' あります（' + detail.join('・') + '）。',
+        due.review ? '覚えた語も、日をあけて確かめると忘れにくくなります。' : 'まとめて復習すると定着が早くなります。'
       ]));
       card.appendChild(el('div', { class: 'deck-links' }, [
-        el('a', { class: 'btn btn-primary', href: '#/study?status=weak', text: '苦手 ' + sum.weak + ' 語を復習' }),
-        el('a', { class: 'btn', href: '#/quiz?status=weak', text: '苦手だけでクイズ' }),
-        el('a', { class: 'btn btn-ghost', href: '#/words?status=weak', text: '一覧で見る' })
+        el('a', { class: 'btn btn-primary', href: '#/study?status=due', text: '今日の復習 ' + due.total + ' 語を始める' }),
+        el('a', { class: 'btn', href: '#/quiz?status=due', text: 'クイズで復習' }),
+        el('a', { class: 'btn btn-ghost', href: '#/words?status=due', text: '一覧で見る' })
       ]));
       pickRecoItems(2).forEach(function (item) { card.appendChild(item); });
       return card;

@@ -13,8 +13,9 @@
  *   'w2m' 語 → 意味（既定）
  *   'm2w' 意味 → 語
  *
- * 結果は localStorage に記録する（正解なら status を 'known'、
- * 不正解なら 'weak' に。store.recordAnswer が面倒を見る）。
+ * 結果は localStorage に記録する（store.recordAnswer が面倒を見る）。
+ * 不正解なら 'weak'。正解なら 'known' だが、苦手の語だけは 2 回続けて
+ * 正解するまで 'weak' のまま（4 択のまぐれ当たりで苦手が消えないように）。
  * ===================================================================== */
 (function () {
   'use strict';
@@ -287,7 +288,7 @@
             style: { width: (correct / (answers.length || 1) * 100) + '%' }
           })
         ]),
-        el('p', { class: 'muted', text: '正解した語は「覚えた」、間違えた語は「苦手」として保存しました。' }),
+        el('p', { class: 'muted', text: '間違えた語は「苦手」として保存しました。苦手の語は、2 回続けて正解すると「覚えた」に戻ります。' }),
         el('div', { class: 'deck-links' }, [
           el('button', { class: 'btn btn-primary', type: 'button', text: 'もう一度', onClick: start }),
           wrongs.length ? el('button', {

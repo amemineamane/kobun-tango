@@ -111,13 +111,30 @@
     ]));
 
     /* --- 学習状態 -------------------------------------------------- */
-    var entry = K.store.getEntry(word.id);
+    /* 回数と次の復習日。切り替えボタンを押したら書き直す */
+    var statLine = el('p', { class: 'muted small' });
+    function drawStatLine() {
+      var entry = K.store.getEntry(word.id);
+      var parts = [];
+      if (entry && entry.seen) {
+        parts.push('出題 ' + entry.seen + ' 回 ／ 正解 ' + (entry.correct || 0) + ' ・ 不正解 ' + (entry.wrong || 0));
+      }
+      var due = K.store.getDueAt(word.id);
+      if (due) {
+        if (due <= Date.now()) parts.push('復習の日が来ています');
+        else {
+          var d = new Date(due);
+          parts.push('次の復習：' + (d.getMonth() + 1) + ' 月 ' + d.getDate() + ' 日');
+        }
+      }
+      statLine.textContent = parts.join('　｜　');
+      statLine.hidden = !parts.length;
+    }
+    drawStatLine();
     section.appendChild(el('div', { class: 'card' }, [
       el('h2', { class: 'card-title', text: '学習状態' }),
-      C.statusButtons(word.id),
-      entry && entry.seen
-        ? el('p', { class: 'muted small', text: '出題 ' + entry.seen + ' 回 ／ 正解 ' + (entry.correct || 0) + ' ・ 不正解 ' + (entry.wrong || 0) })
-        : null
+      C.statusButtons(word.id, drawStatLine),
+      statLine
     ]));
 
     /* --- 関連語 ---------------------------------------------------- */

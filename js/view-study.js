@@ -3,7 +3,8 @@
  * ---------------------------------------------------------------------
  * 単語一覧と同じクエリでデッキを作る（#/study?level=S&pos=敬語）。
  * 表：見出し語 → タップ／Space で 裏：語義（＋用例があれば 1 つ）
- * 「覚えた／まだ」で localStorage に記録する（キーは id）。
+ * 「覚えた／まだ」で localStorage に記録する（キーは id。store.recordAnswer）。
+ * 「覚えた」にした語は翌日に復習が来る（#/study?status=due ＝今日の復習）。
  *
  * 【めくる前は判定させない】
  *   表面では「覚えた／まだ」のボタンを disabled にし、← → もスワイプも
@@ -76,7 +77,9 @@
       var w = deck[i];
       if (!w) return;
       if (!flipped) { needFlip(); return; }   // めくる前は選べない
-      K.store.setStatus(w.id, status);
+      /* 回数（出題・正解・不正解）と次の復習日も一緒に記録する。
+         答えを見たうえでの自己申告なので self: true（1 回で「覚えた」になる）。 */
+      K.store.recordAnswer(w.id, status === 'known', { self: true });
       if (status === 'known') done.known++; else done.weak++;
       i++;
       flipped = false;

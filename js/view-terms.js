@@ -145,7 +145,7 @@
         ],
         [
           el('b', { text: '日本語版 Wikisource「源氏物語（渋谷栄一校訂）」' }),
-          '（桐壺・若菜下）… 校訂: ', el('b', { text: '渋谷栄一' }), '／',
+          '（桐壺・若紫・若菜下）… 校訂: ', el('b', { text: '渋谷栄一' }), '／',
           ext('https://ja.wikisource.org/wiki/源氏物語_(渋谷栄一校訂)', 'ja.wikisource.org'),
           '／ライセンス ',
           ext('https://creativecommons.org/licenses/by-sa/3.0/deed.ja', 'CC BY-SA 3.0'),
@@ -156,6 +156,14 @@
           '（竹取物語〈國民文庫〉／土佐日記・蜻蛉日記・大鏡・方丈記〈國文大觀〉／更級日記〈有朋堂文庫〉／増鏡〈校註増鏡〉／伊勢物語〈群書類従〉／枕草子／古今和歌集仮名序／おくのほそ道）… ',
           ext('https://ja.wikisource.org/', 'ja.wikisource.org'),
           '。底本はいずれも著作権の保護期間が満了した刊本です。サイトのライセンスは ',
+          ext('https://creativecommons.org/licenses/by-sa/4.0/deed.ja', 'CC BY-SA 4.0'),
+          '。'
+        ],
+        [
+          el('b', { text: '日本語版 Wikibooks の高等学校古典の教科書ページ' }),
+          '（大鏡「三舟の才」／伊勢物語 第二十四段。教科書で一般的な本文の形の確認に使用）… ',
+          ext('https://ja.wikibooks.org/', 'ja.wikibooks.org'),
+          '／ライセンス ',
           ext('https://creativecommons.org/licenses/by-sa/4.0/deed.ja', 'CC BY-SA 4.0'),
           '。'
         ],

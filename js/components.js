@@ -594,7 +594,9 @@
     { value: 'new', label: '未学習' },
     { value: 'weak', label: '苦手' },
     { value: 'known', label: '覚えた' },
-    { value: 'notknown', label: '覚えた以外' }
+    { value: 'notknown', label: '覚えた以外' },
+    // 苦手の語 ＋ 復習の日が来た「覚えた」語（store.isDue。間隔反復）
+    { value: 'due', label: '今日の復習' }
   ];
 
   /** 「絞り込みが効いている」と見なすキー（sort は常に値があるので含めない） */
@@ -696,6 +698,7 @@
       if (q.status) {
         var s = K.store.getStatus(w.id);
         if (q.status === 'notknown') { if (s === 'known') return false; }
+        else if (q.status === 'due') { if (!K.store.isDue(w.id)) return false; }
         else if (s !== q.status) return false;
       }
       if (q.q) {

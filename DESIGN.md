@@ -158,7 +158,7 @@ erDiagram
     }
 ```
 
-**PTOKEN のキーが 1 文字なのは、全 58 編 248 段落ぶん（計 13,057 トークン）を書くと
+**PTOKEN のキーが 1 文字なのは、全 62 編 270 段落ぶん（計 14,040 トークン）を書くと
 ファイルが大きくなるため。**
 意味は `docs/tokens-guide.md` にまとめてあり、画面に渡す前に
 `C.normalizeToken()` が `surface/base/pos/detail/meaning/wordId/note` に展開する
@@ -173,8 +173,8 @@ erDiagram
 | `data/works.js` | 作品 38 件（うち入試の出典 16 件は `exam` つき。本文を収めたのは 26 件） | 新規（アプリ側の追加データ） |
 | `data/relations.js` | 単語間リンク 57 本 | 新規 |
 | `data/workWords.js` | 作品タグ 26 件 | 新規 |
-| `data/passages.js` | 教材 58 編・原文 248 段落（定番 51・入試の出典 7）。覚える語 1,095 件 | 新規 |
-| `data/tokens/<文章id>.js` | 教材の全文品詞分解（1 文章 = 1 ファイル。**58 / 58 編ぶんそろっている**・計 13,057 トークン） | 新規。仕様は `docs/tokens-guide.md` |
+| `data/passages.js` | 教材 62 編・原文 270 段落（定番 55・入試の出典 7）。覚える語 1,202 件 | 新規 |
+| `data/tokens/<文章id>.js` | 教材の全文品詞分解（1 文章 = 1 ファイル。**62 / 62 編ぶんそろっている**・計 14,040 トークン） | 新規。仕様は `docs/tokens-guide.md` |
 | `data/grammar.js` | 古典文法 149 項目（助動詞 29・助詞 56・敬語 38・活用 13・識別 13） | 新規。**用例は持たない**（5.6 参照） |
 
 `words.js` を素材そのままに保つことで、**素材が更新されたら再生成して差し替えるだけ**で済む。
@@ -205,7 +205,7 @@ erDiagram
 
 **3-b. 教材の品詞分解はファイルを分ける**
 
-教材 58 編（248 段落）を全文品詞分解すると 13,000 トークンを超える。
+教材 62 編（270 段落）を全文品詞分解すると 14,000 トークンを超える。
 1 ファイルに詰めると数千行になって編集しづらく、複数人で同時に書くと衝突する。
 そこで **1 文章 = 1 ファイル**（`data/tokens/<文章id>.js`）に分け、
 `window.KOBUN.tokens[passageId]` に段落ごとの配列として載せる。
@@ -980,7 +980,7 @@ Search Console の所有権確認タグの枠は `index.html` の `<head>` に�
    `tokensOf(passageId)` / `paragraphsOfWord(wordId)` を組み立て、
    `C.passageTokenLine` が原文を描く。
 
-**なぜ 1 文章 1 ファイルか。** 全 58 編ぶんは 1 ファイルに収めると万行規模になり、
+**なぜ 1 文章 1 ファイルか。** 全 62 編ぶんは 1 ファイルに収めると万行規模になり、
 複数人（複数エージェント）で同時に書くと衝突する。
 ファイルを分ければ担当ごとに独立して書け、読み込み設定も `sync-tokens.mjs` が面倒を見る。
 
@@ -1154,7 +1154,7 @@ Search Console の所有権確認タグの枠は `index.html` の `<head>` に�
 
 | 候補 | どこに足すか | メモ |
 |---|---|---|
-| **SRS（間隔反復）** | `store.js` の progress に `ease` / `interval` / `dueAt` を追加。`view-study.js` のデッキ生成を「今日が期限の語」に | SM-2 の簡易版で十分。既存の `seen/correct/wrong` がそのまま材料になる |
+| ~~**SRS（間隔反復）**~~ | ✅ 実装した（`store.js` の progress に `streak` / `interval` / `dueAt`。間隔は 1→3→7→14→30→60 日。`?status=due` が「今日の復習」） | 苦手の語はクイズで 2 回続けて正解するまで苦手のまま。フラッシュカードも `recordAnswer(id, ok, { self: true })` で回数を数える。規則は `js/store.js` 冒頭のコメントが正 |
 | **音声読み上げ** | `SpeechSynthesisUtterance` で段落の読みを読む | `romaji` は字面なので読み上げには使えない（SCHEMA.md の注意）。`passages.js` の paragraph に `reading` を足すのが素直 |
 | **音読・朗読** | `passages.js` の paragraph に `reading` を足す | 読み上げ拡張の材料になる。トークンの `s` と対応づければ 1 語ずつ読ませることもできる |
 | **CSV インポート／エクスポート** | `tools/` に `csv2js.mjs` を追加 | 品詞分解・関連語を表計算で編集したい人向け。素材の CSV と同じく UTF-8 BOM 付きで出す |
@@ -1165,7 +1165,7 @@ Search Console の所有権確認タグの枠は `index.html` の `<head>` に�
 | **書き取りモード** | `view-quiz.js` に mode を追加 | 意味 → 仮名を入力。`searchKeys` の正規化を答え合わせに流用できる |
 | **タグ（自由タグ）** | `data/tags.js` ＋ `data/wordTags.js` | `workWords.js` と同じ形 |
 | **PWA 化 / オフライン** | `manifest.json` ＋ Service Worker | ただし Service Worker は `file://` では動かない。`start.ps1` 経由 or ホスティング前提になる |
-| **学習履歴のバックアップ UI** | `store.exportJSON()` はもうある。ダウンロードボタンを設置するだけ | 端末を変えても履歴を持ち運べる |
+| ~~**学習履歴のバックアップ UI**~~ | ✅ 実装した（使い方ページ「履歴をバックアップする」。`store.exportJSON()` / `store.importJSON()`） | 読み込みは置き換え（2 段階確認）。形のおかしいエントリは捨てる |
 
 ---
 
