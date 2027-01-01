@@ -32,7 +32,7 @@
 'use strict';
 
 /* tools/bump-version.mjs が書き換える行（形を変えないこと） */
-const CACHE_VERSION = '20270101d';
+const CACHE_VERSION = '20270101e';
 const CACHE_NAME = 'kobun-' + CACHE_VERSION;
 
 /* インストール時に取っておくファイル。
@@ -69,6 +69,7 @@ const PRECACHE = [
   './data/tokens/ise-akutagawa.js',
   './data/tokens/ise-azuma.js',
   './data/tokens/ise-azusayumi.js',
+  './data/tokens/ise-saranu.js',
   './data/tokens/ise-tsukiya.js',
   './data/tokens/ise-tsutsuizutsu.js',
   './data/tokens/ise-uikoburi.js',
@@ -86,6 +87,7 @@ const PRECACHE = [
   './data/tokens/makura-haru.js',
   './data/tokens/makura-kinohana.js',
   './data/tokens/makura-kisaragi.js',
+  './data/tokens/makura-kugatsu.js',
   './data/tokens/makura-utsukushiki.js',
   './data/tokens/makura-yuki.js',
   './data/tokens/manyo-sen.js',
@@ -93,6 +95,7 @@ const PRECACHE = [
   './data/tokens/masukagami-saigu.js',
   './data/tokens/murasakinikki-mizutori.js',
   './data/tokens/okagami-kazan.js',
+  './data/tokens/okagami-michizane.js',
   './data/tokens/okagami-sanshu.js',
   './data/tokens/okagami-yumi.js',
   './data/tokens/sarashina-genji.js',
@@ -108,6 +111,7 @@ const PRECACHE = [
   './data/tokens/towazu-kuretake.js',
   './data/tokens/towazu-saigu.js',
   './data/tokens/tsurezure-hana.js',
+  './data/tokens/tsurezure-izumo.js',
   './data/tokens/tsurezure-jo.js',
   './data/tokens/tsurezure-kannazuki.js',
   './data/tokens/tsurezure-koumyo.js',
@@ -117,6 +121,7 @@ const PRECACHE = [
   './data/tokens/tsutsumi-mushi.js',
   './data/tokens/ujishui-chigo.js',
   './data/tokens/ujishui-inaka.js',
+  './data/tokens/ujishui-ryoshu.js',
   /* tokens:end */
   './js/util.js',
   './js/store.js',
