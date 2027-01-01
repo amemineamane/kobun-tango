@@ -32,7 +32,7 @@
 'use strict';
 
 /* tools/bump-version.mjs が書き換える行（形を変えないこと） */
-const CACHE_VERSION = '20270101b';
+const CACHE_VERSION = '20270101c';
 const CACHE_NAME = 'kobun-' + CACHE_VERSION;
 
 /* インストール時に取っておくファイル。
@@ -114,6 +114,7 @@ const PRECACHE = [
   './data/tokens/tsurezure-nekomata.js',
   './data/tokens/tsurezure-ninnaji.js',
   './data/tokens/tsurezure-yumi.js',
+  './data/tokens/tsutsumi-mushi.js',
   './data/tokens/ujishui-chigo.js',
   './data/tokens/ujishui-inaka.js',
   /* tokens:end */
