@@ -15,6 +15,9 @@ window.KOBUN.site = window.KOBUN.site || {};
 window.KOBUN.site.author = window.KOBUN.site.author || {};
 window.KOBUN.site.author.youtubeShorts = [
   /* shorts:begin */
+  { id: 'fWTCGbazWQA', title: '古典系Vtuberあるある：この漢字の読み方㊷「武士」「兵」 #shorts #古文 #あるある #難読漢字 #vtuber' },
+  { id: '2S-Iq3bcLF0', title: '「今朝、何時におどろいた？」って聞かれたら｜混乱する古典単語「おどろく」 #古文 #古文単語 #源氏物語 #vtuber #定期テスト' },
+  { id: 'DGGxFQSChd8', title: '甘党の人、いますか？「あま党」はじめました｜雨峰あまねのメンバーシップ #古文 #枕草子 #メンバーシップ #vtuber' },
   { id: 'GPUsT5qUHGQ', title: '新年の抱負、古文で書くと本気度がバレる｜「む」「ばや」「まし」の違い #古文 #古典文法 #新年 #vtuber #定期テスト' },
   { id: 'QB-TzKofSLI', title: '他人の夢を買った男、その後｜宇治拾遺物語「夢買ふ人」 #古文 #宇治拾遺物語 #初夢 #vtuber' },
   { id: 'MPvVgns0NO4', title: '千年前の「ドキドキするもの」、4つめが分かりすぎる｜枕草子「心ときめきするもの」 #古文 #枕草子 #清少納言 #vtuber' },
@@ -112,9 +115,6 @@ window.KOBUN.site.author.youtubeShorts = [
   { id: 'K1FeSshXDgw', title: '【古文】「よろし」は褒めてない｜よし・よろし・わろし・あしの順番 #古文 #vtuber' },
   { id: 'YHsOb8lArkU', title: '古典系Vtuberあるある：なぜか普通に読める㉑「こほり」「ほのほ」 #shorts #古文 #あるある #歴史的仮名遣い #vtuber' },
   { id: 'WbcHH9ulGLU', title: '光源氏、父の妻との間に子どもができた｜源氏物語 #古文 #源氏物語 #vtuber' },
-  { id: 'N6WUBZkXjZ4', title: '千年前の「イラッとするもの」｜枕草子「にくきもの」 #古文 #枕草子 #vtuber' },
-  { id: 'H5L1YuCezg8', title: '古典系Vtuberあるある：この漢字の読み方㉟「蔀」「簀子」 #shorts #古文 #あるある #vtuber' },
-  { id: '-j36Bv0VZSk', title: '徒然草の書き出し、今の言葉にすると「ヒマすぎて変なテンション」 #古文 #徒然草 #vtuber' },
   { id: 'vlP9yen_Td8', title: 'アホな現代語訳【配信切り抜き】 #vtuber #古典 #玉水物語 #あまねと古典　#切り抜き' },
   { id: '02mMPqUFDVo', title: '平安時代の恋愛はマッチングアプリ？！  #vtuber #切り抜き #古典 #マッチングアプリ #平安 #歴史 #あまねと古典 #恋愛 #恋バナ' },
   { id: 'R92_nWRKgrw', title: '平安時代の不倫は犯罪？！#配信 #切り抜き #不倫 #恋愛 #あまねと古典 #平安' },
